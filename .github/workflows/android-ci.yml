@@ -45,5 +45,12 @@ jobs:
       - name: Test
         run: flutter test --no-pub
 
+      - name: Configure Android build
+        run: flutter build apk --debug --config-only --no-pub
+
+      - name: Test Android native code
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         run: flutter build apk --debug --no-pub
