@@ -1,0 +1,3 @@
+# The Gradle launcher must keep LF endings so it stays executable on Linux CI.
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf
