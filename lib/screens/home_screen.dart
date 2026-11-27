@@ -14,6 +14,7 @@ import '../widgets/country_flag.dart';
 import '../widgets/directional_chevron.dart';
 import '../widgets/update_banner.dart';
 import 'locations_screen.dart';
+import 'my_servers_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -34,10 +35,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startSpeedPolling();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      context.read<VpnController>().syncStatus();
+      final vpn = context.read<VpnController>();
+      await vpn.syncStatus();
+      if (!mounted) return;
       unawaited(context.read<UpdateController>().check());
+      if (vpn.consumeLaunchAutoConnect()) {
+        await vpn.connect(context.read<SplitTunnelingController>());
+        _showConnectResult();
+      }
     });
   }
 
@@ -134,7 +141,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final String message;
       switch (kind) {
         case VpnErrorKind.configFailed:
-          message = t.t('errConfigFailed');
+          message = vpn.lastErrorDetail == 'custom_server_missing'
+              ? t.t('customServerMissing')
+              : t.t('errConfigFailed');
           break;
         case VpnErrorKind.permissionDenied:
           message = t.t('errPermissionDenied');
@@ -195,6 +204,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
         actions: [
           IconButton(
+            icon: Icon(Icons.dns_outlined, color: colors.text),
+            tooltip: t.t('myServers'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const MyServersScreen()),
+            ),
+          ),
+          IconButton(
             icon: Icon(Icons.settings_outlined, color: colors.text),
             tooltip: t.t('settings'),
             onPressed: () => Navigator.of(context).push(
@@ -242,7 +258,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         child: Row(
                           children: [
-                            if (vpn.selectedMeta != null)
+                            if (vpn.selectedCustomServer != null)
+                              Icon(Icons.dns_outlined,
+                                  color: colors.accent, size: 24)
+                            else if (vpn.selectedMeta != null)
                               CountryFlag(
                                 countryCode: vpn.selectedMeta!.countryCode,
                                 width: 28,
@@ -257,9 +276,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    vpn.selectedMeta != null
-                                        ? '${vpn.selectedMeta!.country} - ${vpn.selectedMeta!.city}'
-                                        : t.t('selectLocation'),
+                                    vpn.selectedCustomServer != null
+                                        ? vpn.selectedCustomServer!.name
+                                        : vpn.selectedMeta != null
+                                            ? '${vpn.selectedMeta!.country} - ${vpn.selectedMeta!.city}'
+                                            : t.t('selectLocation'),
                                     style: TextStyle(
                                       color: colors.text,
                                       fontWeight: FontWeight.bold,
@@ -267,9 +288,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   Text(
-                                    vpn.selectedMeta != null
-                                        ? t.t('clickToChoose')
-                                        : t.t('selectLocation'),
+                                    vpn.selectedCustomServer != null
+                                        ? t.t('customServer')
+                                        : vpn.selectedMeta != null
+                                            ? t.t('clickToChoose')
+                                            : t.t('selectLocation'),
                                     style: TextStyle(
                                       color: colors.textSecondary,
                                       fontSize: 11,

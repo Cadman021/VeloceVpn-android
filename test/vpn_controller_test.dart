@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:veloce_vpn/controllers/split_tunneling_controller.dart';
 import 'package:veloce_vpn/controllers/vpn_controller.dart';
 import 'package:veloce_vpn/services/api_service.dart';
+import 'package:veloce_vpn/services/custom_server.dart';
 import 'package:veloce_vpn/services/models.dart';
 
 class _FakeApi extends ApiService {
@@ -35,6 +36,8 @@ class _FakeBridge extends NativeVpnBridge {
   bool running = false;
   bool reconnecting = false;
   int startCalls = 0;
+  Map<String, dynamic>? lastConfig;
+  String? savedCustomServers;
 
   @override
   Future<bool> start({
@@ -46,6 +49,7 @@ class _FakeBridge extends NativeVpnBridge {
     required List<String> excludedIps,
   }) async {
     startCalls++;
+    lastConfig = xrayConfig;
     running = startResult;
     return startResult;
   }
@@ -64,6 +68,14 @@ class _FakeBridge extends NativeVpnBridge {
   @override
   Future<Map<String, int>> speed() async =>
       {'downBps': 1000, 'upBps': 500};
+
+  @override
+  Future<String?> loadCustomServers() async => savedCustomServers;
+
+  @override
+  Future<void> saveCustomServers(String payload) async {
+    savedCustomServers = payload;
+  }
 }
 
 void main() {
@@ -178,6 +190,42 @@ void main() {
     bridge.reconnecting = false;
     await vpn.syncStatus();
     expect(vpn.status, ConnStatus.disconnected);
+  });
+
+  test('custom server connects without the backend', () async {
+    const link = 'vless://11111111-2222-3333-4444-555555555555@example.com:443'
+        '?security=tls&type=ws&path=%2Fws#Home';
+    final bridge = _FakeBridge();
+    final api = _FakeApi();
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    final server = CustomServer.fromLink(link);
+    vpn.customServers.add(server);
+    await vpn.selectCustomServer(server);
+    final ok = await vpn.connect(SplitTunnelingController());
+
+    expect(ok, isTrue);
+    expect(api.calls, 0);
+    expect(bridge.startCalls, 1);
+    expect(bridge.lastConfig?['outbounds'][0]['tag'], 'proxy');
+  });
+
+  test('importing custom servers skips duplicates and bad links', () async {
+    const link = 'vless://11111111-2222-3333-4444-555555555555@example.com:443'
+        '?security=tls&type=tcp#Home';
+    final bridge = _FakeBridge();
+    final vpn = VpnController(api: _FakeApi(), bridge: bridge);
+    addTearDown(vpn.dispose);
+
+    final result = await vpn.importCustomServers([link, link, 'not-a-link']);
+
+    expect(result.added, 1);
+    expect(result.duplicates, 1);
+    expect(result.failed, 1);
+    expect(vpn.customServers, hasLength(1));
+    expect(bridge.savedCustomServers, contains('custom-'));
   });
 
   test('switching location disconnects and reconnects', () async {

@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../theme/i18n.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/country_flag.dart';
+import 'my_servers_screen.dart';
 
 enum LocationTab { locations, favorite, recent }
 
@@ -218,6 +219,13 @@ class _LocationsScreenState extends State<LocationsScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: t.t('myServers'),
+            icon: Icon(Icons.dns_outlined, color: colors.textSecondary),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const MyServersScreen()),
+            ),
+          ),
           IconButton(
             tooltip: t.t('pingAll'),
             icon: _isTestingBatch

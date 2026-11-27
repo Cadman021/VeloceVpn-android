@@ -6,7 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_service.dart';
+import '../services/custom_server.dart';
 import '../services/models.dart';
+import '../services/share_link_parser.dart';
 import 'split_tunneling_controller.dart';
 
 class NativeVpnBridge {
@@ -54,6 +56,21 @@ class NativeVpnBridge {
     });
     return result;
   }
+
+  Future<String?> loadCustomServers() =>
+      _channel.invokeMethod<String>('loadCustomServers');
+
+  Future<void> saveCustomServers(String payload) =>
+      _channel.invokeMethod('saveCustomServers', {'json': payload});
+
+  Future<void> clearCustomServers() =>
+      _channel.invokeMethod('clearCustomServers');
+
+  Future<void> clearStoredConfig() =>
+      _channel.invokeMethod('clearStoredConfig');
+
+  Future<void> setAutoConnectOnBoot(bool enabled) =>
+      _channel.invokeMethod('setAutoConnectOnBoot', {'enabled': enabled});
 
   Future<Map<String, int>> speed() async {
     final result = await _channel.invokeMapMethod<String, dynamic>('speed');
@@ -118,6 +135,12 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> favoriteIds = {};
   final List<SelectedLocationMeta> recentLocations = [];
 
+  /// سرورهای شخصی کاربر (لینک‌های VLESS/VMess/Trojan/Shadowsocks).
+  final List<CustomServer> customServers = [];
+
+  bool autoConnectOnLaunch = false;
+  bool autoConnectOnBoot = false;
+
   final _statusController = StreamController<ConnStatus>.broadcast();
   Stream<ConnStatus> get statusStream => _statusController.stream;
 
@@ -128,6 +151,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   bool _disposed = false;
   bool _connectInFlight = false;
   bool _disconnectInFlight = false;
+  bool _launchAutoConnectUsed = false;
   bool _observerAdded = false;
 
   Future<void> initPreferences() async {
@@ -158,6 +182,10 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         // Ignore a corrupt preference entry instead of failing app startup.
       }
     }
+
+    autoConnectOnLaunch = prefs.getBool('autoConnectOnLaunch') ?? false;
+    autoConnectOnBoot = prefs.getBool('autoConnectOnBoot') ?? false;
+    await _loadCustomServers();
 
     // The Quick Settings tile can start/stop the tunnel while Flutter is
     // closed. Keep the Dart state in sync with the native service.
@@ -402,28 +430,39 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       Map<String, dynamic> xrayConfig;
-      try {
-        xrayConfig = await api.fetchXrayConfig(
-          selectedMeta!.id,
-          adblock: adblockOn,
-        );
-      } catch (e) {
-        debugPrint('[Connect] config download failed: $e');
-        if (!adblockOn) {
-          _fail(VpnErrorKind.configFailed, null);
+      final custom = customServerById(selectedMeta!.id);
+      if (selectedMeta!.id.startsWith(CustomServer.idPrefix)) {
+        // A custom server carries its own outbound; the backend only serves
+        // the shared server list. Ad-block is not available for these.
+        if (custom == null) {
+          _fail(VpnErrorKind.configFailed, 'custom_server_missing');
           return false;
         }
-
-        // Ad-block is an optional variant. If the backend does not have it,
-        // fall back to the normal configuration instead of making the server
-        // unusable.
+        xrayConfig = custom.buildConfig();
+      } else {
         try {
-          xrayConfig = await api.fetchXrayConfig(selectedMeta!.id);
-          adblockFallbackUsed = true;
-        } catch (fallbackError) {
-          debugPrint('[Connect] adblock fallback failed: $fallbackError');
-          _fail(VpnErrorKind.configFailed, null);
-          return false;
+          xrayConfig = await api.fetchXrayConfig(
+            selectedMeta!.id,
+            adblock: adblockOn,
+          );
+        } catch (e) {
+          debugPrint('[Connect] config download failed: $e');
+          if (!adblockOn) {
+            _fail(VpnErrorKind.configFailed, null);
+            return false;
+          }
+
+          // Ad-block is an optional variant. If the backend does not have it,
+          // fall back to the normal configuration instead of making the server
+          // unusable.
+          try {
+            xrayConfig = await api.fetchXrayConfig(selectedMeta!.id);
+            adblockFallbackUsed = true;
+          } catch (fallbackError) {
+            debugPrint('[Connect] adblock fallback failed: $fallbackError');
+            _fail(VpnErrorKind.configFailed, null);
+            return false;
+          }
         }
       }
 
@@ -567,11 +606,17 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<int?> pingLocation(String configId) async {
     final Map<String, dynamic> xrayConfig;
-    try {
-      xrayConfig = await api.fetchXrayConfig(configId);
-    } catch (e) {
-      debugPrint('[Ping] fetchXrayConfig failed for $configId: $e');
-      return null;
+    final custom = customServerById(configId);
+    if (configId.startsWith(CustomServer.idPrefix)) {
+      if (custom == null) return null;
+      xrayConfig = custom.buildConfig();
+    } else {
+      try {
+        xrayConfig = await api.fetchXrayConfig(configId);
+      } catch (e) {
+        debugPrint('[Ping] fetchXrayConfig failed for $configId: $e');
+        return null;
+      }
     }
     try {
       final ms =
@@ -593,6 +638,187 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       return Future.value({'downBps': 0, 'upBps': 0});
     }
     return bridge.speed();
+  }
+
+  CustomServer? customServerById(String? id) {
+    if (id == null) return null;
+    for (final server in customServers) {
+      if (server.id == id) return server;
+    }
+    return null;
+  }
+
+  CustomServer? get selectedCustomServer =>
+      customServerById(selectedMeta?.id);
+
+  CustomServer? get connectedCustomServer =>
+      customServerById(connectedMeta?.id);
+
+  /// Imports share links, skipping duplicates and reporting the first error.
+  Future<CustomServerImportResult> importCustomServers(
+    Iterable<String> links,
+  ) async {
+    var added = 0;
+    var duplicates = 0;
+    var failed = 0;
+    String? firstError;
+    final known = customServers.map((server) => server.link).toSet();
+
+    for (final raw in links) {
+      if (added >= ShareLinkParser.maxImportCount) {
+        failed++;
+        firstError ??= 'too_many_links';
+        continue;
+      }
+      try {
+        final server = CustomServer.fromLink(raw);
+        if (!known.add(server.link)) {
+          duplicates++;
+          continue;
+        }
+        customServers.add(server);
+        added++;
+      } on ShareLinkException catch (e) {
+        failed++;
+        firstError ??= e.code;
+      } catch (_) {
+        failed++;
+        firstError ??= 'invalid_link';
+      }
+    }
+
+    if (added > 0) {
+      await _persistCustomServers();
+      notifyListeners();
+    }
+    return CustomServerImportResult(
+      added: added,
+      duplicates: duplicates,
+      failed: failed,
+      firstError: firstError,
+    );
+  }
+
+  /// Downloads a subscription and imports every supported link it contains.
+  Future<CustomServerImportResult> importSubscription(String url) async {
+    final body = await api.fetchSubscription(url);
+    final links = ShareLinkParser.extractLinks(body);
+    if (links.isEmpty) {
+      throw const ShareLinkException('no_servers_found');
+    }
+    return importCustomServers(links);
+  }
+
+  Future<void> selectCustomServer(CustomServer server) => selectLocation(
+        SelectedLocationMeta(
+          id: server.id,
+          country: 'Custom',
+          city: server.name,
+          countryCode: 'xx',
+        ),
+      );
+
+  Future<void> removeCustomServer(CustomServer server) async {
+    final wasSelected = selectedMeta?.id == server.id;
+    final wasConnected = connectedMeta?.id == server.id;
+    final active = status == ConnStatus.connected ||
+        status == ConnStatus.connecting ||
+        status == ConnStatus.reconnecting ||
+        status == ConnStatus.switching;
+    if (active && (wasSelected || wasConnected)) {
+      await disconnect(waitForNative: true);
+    }
+
+    customServers.removeWhere((item) => item.id == server.id);
+    final prefs = await SharedPreferences.getInstance();
+    if (wasSelected) {
+      selectedMeta = null;
+      await prefs.remove('selectedConfigId');
+      await prefs.remove('countryName');
+      await prefs.remove('cityName');
+      await prefs.remove('countryCode');
+    }
+    final hadRecent = recentLocations.any((item) => item.id == server.id);
+    recentLocations.removeWhere((item) => item.id == server.id);
+    if (hadRecent) {
+      await prefs.setStringList(
+        'recentLocationsList',
+        recentLocations.map((item) => jsonEncode(item.toJson())).toList(),
+      );
+    }
+    if (favoriteIds.remove(server.id)) {
+      await prefs.setStringList('favoriteConfigIds', favoriteIds.toList());
+    }
+    if (wasSelected || wasConnected) {
+      // The tile/boot receiver reconnect from an encrypted copy of the last
+      // config. Deleting a server must also delete that copy.
+      try {
+        await bridge.clearStoredConfig();
+      } catch (e) {
+        debugPrint('[CustomServers] clearing stored config failed: $e');
+      }
+    }
+    try {
+      await _persistCustomServers();
+    } catch (e) {
+      debugPrint('[CustomServers] persist after delete failed: $e');
+    }
+    notifyListeners();
+  }
+
+  Future<void> _persistCustomServers() async {
+    final payload = jsonEncode(
+      customServers.map((server) => server.toJson()).toList(growable: false),
+    );
+    await bridge.saveCustomServers(payload);
+  }
+
+  Future<void> _loadCustomServers() async {
+    try {
+      final raw = await bridge.loadCustomServers();
+      if (raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final restored = <CustomServer>[];
+      final seen = <String>{};
+      for (final item in decoded) {
+        final server = CustomServer.fromJson(item);
+        if (server != null && seen.add(server.id)) restored.add(server);
+      }
+      customServers
+        ..clear()
+        ..addAll(restored);
+    } catch (e) {
+      debugPrint('[CustomServers] load failed: $e');
+    }
+  }
+
+  /// یکی از اتصال‌های خودکار فقط در اولین ورود به Home اجرا می‌شود.
+  bool consumeLaunchAutoConnect() {
+    if (_launchAutoConnectUsed) return false;
+    _launchAutoConnectUsed = true;
+    if (!autoConnectOnLaunch) return false;
+    if (selectedMeta == null) return false;
+    return status == ConnStatus.disconnected;
+  }
+
+  Future<void> setAutoConnectOnLaunch(bool value) async {
+    autoConnectOnLaunch = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('autoConnectOnLaunch', value);
+    notifyListeners();
+  }
+
+  Future<void> setAutoConnectOnBoot(bool value) async {
+    autoConnectOnBoot = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('autoConnectOnBoot', value);
+    try {
+      await bridge.setAutoConnectOnBoot(value);
+    } catch (e) {
+      debugPrint('[AutoConnect] native update failed: $e');
+    }
+    notifyListeners();
   }
 
   Future<void> setAdblock(bool value) async {
