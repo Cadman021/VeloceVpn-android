@@ -31,6 +31,31 @@ class ApiService {
   /// credentials to disk.
   final Map<String, Map<String, dynamic>> _configCache = {};
 
+  /// Downloads a user-provided subscription. The URL is validated here so a
+  /// pasted `file://` or malformed value never reaches the HTTP client.
+  Future<String> fetchSubscription(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw Exception('invalid_subscription_url');
+    }
+    final res = await _client.get(
+      uri,
+      headers: const {
+        'Accept': 'text/plain, */*',
+        'User-Agent': 'VeloceVPN/1.2',
+      },
+    ).timeout(kApiTimeout);
+    if (res.statusCode != 200) {
+      throw Exception('subscription_http_${res.statusCode}');
+    }
+    if (res.bodyBytes.length > 2 * 1024 * 1024) {
+      throw Exception('subscription_too_large');
+    }
+    return utf8.decode(res.bodyBytes, allowMalformed: true);
+  }
+
   Future<List<CountryGroup>> fetchCandidates() async {
     final res = await _get('/api/v1/candidates.json');
 

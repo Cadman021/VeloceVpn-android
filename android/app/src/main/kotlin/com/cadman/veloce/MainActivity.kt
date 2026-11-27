@@ -256,6 +256,40 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "loadCustomServers" -> {
+                    result.success(SecureConfigStore.readCustomServers(this))
+                }
+
+                "saveCustomServers" -> {
+                    val payload = call.argument<String>("json")
+                    if (payload == null) {
+                        result.error("bad_args", "json missing", null)
+                    } else if (SecureConfigStore.saveCustomServers(this, payload)) {
+                        result.success(null)
+                    } else {
+                        result.error("storage_failed", "keystore write failed", null)
+                    }
+                }
+
+                "clearStoredConfig" -> {
+                    SecureConfigStore.clearLastConfig(this)
+                    result.success(null)
+                }
+
+                "clearCustomServers" -> {
+                    SecureConfigStore.clearCustomServers(this)
+                    result.success(null)
+                }
+
+                "setAutoConnectOnBoot" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(VpnStarter.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(VpnStarter.KEY_AUTO_CONNECT_ON_BOOT, enabled)
+                        .apply()
+                    result.success(null)
+                }
+
                 "speed" -> {
                     result.success(getDeviceSpeed())
                 }
