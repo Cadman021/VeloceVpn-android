@@ -16,6 +16,7 @@ dependencies:
   url_launcher: ^6.3.0
   package_info_plus: ^10.2.2
   material_ui: ^1.11.1
+  cryptography: ^2.9.0
 
 dev_dependencies:
   flutter_test:

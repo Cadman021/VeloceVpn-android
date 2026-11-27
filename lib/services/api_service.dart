@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'config_signing.dart';
 import 'models.dart';
 
 /// Primary backend. Keep the list ordered: the next entry is only tried when
@@ -28,15 +29,20 @@ class ApiHttpException implements Exception {
 }
 
 class ApiService {
-  ApiService({http.Client? client, List<String>? baseUrls})
-      : _client = client ?? http.Client(),
+  ApiService({
+    http.Client? client,
+    List<String>? baseUrls,
+    ConfigSigningVerifier? configVerifier,
+  })  : _client = client ?? http.Client(),
         _baseUrls = (baseUrls ?? kCentralApiBases)
             .map((e) => e.replaceAll(RegExp(r'/+$'), ''))
             .where((e) => e.isNotEmpty)
-            .toList(growable: false);
+            .toList(growable: false),
+        _configVerifier = configVerifier ?? const ConfigSigningVerifier();
 
   final http.Client _client;
   final List<String> _baseUrls;
+  final ConfigSigningVerifier _configVerifier;
 
   /// Last successfully downloaded config per config id/variant. This makes
   /// reconnect/ping resilient to a short backend outage without writing
@@ -144,15 +150,25 @@ class ApiService {
 
     final suffix = adblock ? '.adblock' : '';
     final cacheKey = '$configId$suffix';
+    final configPath = '/api/v1/xray/$configId$suffix.json';
+    final signaturePath = '$configPath.sig';
 
     try {
-      final res = await _get('/api/v1/xray/$configId$suffix.json');
+      final res = await _get(configPath);
       if (res.statusCode != 200) {
-        throw ApiHttpException(
-          res.statusCode,
-          '/api/v1/xray/$configId$suffix.json',
-        );
+        throw ApiHttpException(res.statusCode, configPath);
       }
+
+      // Verify the exact bytes before parsing or caching them. A missing or
+      // stale sidecar falls back to the last config that passed verification.
+      final signatureRes = await _get(signaturePath);
+      if (signatureRes.statusCode != 200) {
+        throw ApiHttpException(signatureRes.statusCode, signaturePath);
+      }
+      await _configVerifier.verify(
+        payload: res.bodyBytes,
+        signatureEnvelope: signatureRes.bodyBytes,
+      );
 
       final body = _decodeJsonBody(res, 'xray-config for $configId');
       final config = body['xray_config'];

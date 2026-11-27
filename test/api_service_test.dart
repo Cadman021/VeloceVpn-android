@@ -4,6 +4,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:veloce_vpn/services/api_service.dart';
+import 'package:veloce_vpn/services/config_signing.dart';
+
+class _AcceptingVerifier extends ConfigSigningVerifier {
+  const _AcceptingVerifier();
+
+  @override
+  Future<void> verify({
+    required List<int> payload,
+    required List<int> signatureEnvelope,
+  }) async {}
+}
+
+class _RejectingVerifier extends ConfigSigningVerifier {
+  const _RejectingVerifier();
+
+  @override
+  Future<void> verify({
+    required List<int> payload,
+    required List<int> signatureEnvelope,
+  }) async {
+    throw const ConfigSignatureException('invalid_signature');
+  }
+}
 
 void main() {
   test('candidates parsing skips malformed items and duplicate ids', () async {
@@ -54,6 +77,9 @@ void main() {
   test('xray config is validated and cached', () async {
     var calls = 0;
     final client = MockClient((request) async {
+      if (request.url.path.endsWith('.sig')) {
+        return http.Response('{}', 200);
+      }
       calls++;
       if (calls == 1) {
         return http.Response(
@@ -70,6 +96,7 @@ void main() {
     final api = ApiService(
       client: client,
       baseUrls: ['https://example.test'],
+      configVerifier: const _AcceptingVerifier(),
     );
     addTearDown(api.dispose);
 
@@ -87,6 +114,7 @@ void main() {
     final api = ApiService(
       client: MockClient((_) async => http.Response('not found', 404)),
       baseUrls: ['https://example.test'],
+      configVerifier: const _AcceptingVerifier(),
     );
     addTearDown(api.dispose);
 
@@ -97,10 +125,61 @@ void main() {
     );
   });
 
+  test('xray config requires a signature sidecar', () async {
+    final api = ApiService(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('.sig')) {
+          return http.Response('not found', 404);
+        }
+        return http.Response(
+          jsonEncode({
+            'xray_config': {'outbounds': []},
+          }),
+          200,
+        );
+      }),
+      baseUrls: ['https://example.test'],
+      configVerifier: const _AcceptingVerifier(),
+    );
+    addTearDown(api.dispose);
+
+    await expectLater(
+      api.fetchXrayConfig('abc_123'),
+      throwsA(isA<ApiHttpException>()
+          .having((e) => e.path, 'path', '/api/v1/xray/abc_123.json.sig')),
+    );
+  });
+
+  test('xray config is rejected when signature verification fails', () async {
+    final api = ApiService(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('.sig')) {
+          return http.Response('{}', 200);
+        }
+        return http.Response(
+          jsonEncode({
+            'xray_config': {'outbounds': []},
+          }),
+          200,
+        );
+      }),
+      baseUrls: ['https://example.test'],
+      configVerifier: const _RejectingVerifier(),
+    );
+    addTearDown(api.dispose);
+
+    await expectLater(
+      api.fetchXrayConfig('abc_123'),
+      throwsA(isA<ConfigSignatureException>()
+          .having((e) => e.reason, 'reason', 'invalid_signature')),
+    );
+  });
+
   test('unsafe config ids are rejected', () async {
     final api = ApiService(
       client: MockClient((_) async => http.Response('{}', 200)),
       baseUrls: ['https://example.test'],
+      configVerifier: const _AcceptingVerifier(),
     );
     addTearDown(api.dispose);
 
