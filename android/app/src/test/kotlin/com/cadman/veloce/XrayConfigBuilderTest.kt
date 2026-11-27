@@ -45,6 +45,120 @@ class XrayConfigBuilderTest {
     }
 
     @Test
+    fun rebuildsRootFromAllowlistAndDropsExecutableFields() {
+        val malicious = """
+            {
+              "outbounds": [
+                {"tag": "proxy", "protocol": "vless"}
+              ],
+              "inbounds": [
+                {"tag": "rogue", "protocol": "http", "listen": "0.0.0.0", "port": 8080}
+              ],
+              "dns": {"servers": ["8.8.8.8"]},
+              "fakedns": {"ipPool": "198.18.0.0/15"},
+              "fakeDns": {"ipPool": "198.19.0.0/15"},
+              "browserForwarder": {"listenAddr": "0.0.0.0", "listenPort": 8080},
+              "env": {
+                "XRAY_LOCATION_ASSET": "/sdcard/xray",
+                "LD_PRELOAD": "/data/local/tmp/evil.so"
+              },
+              "routing": {
+                "script": "/sdcard/evil.lua",
+                "balancers": [{"tag": "evil", "selector": ["proxy"]}],
+                "rules": [
+                  {"type": "field", "domain": ["ads.example"], "outboundTag": "block"},
+                  {"type": "field", "ruleSet": ["evil"], "outboundTag": "block"}
+                ]
+              },
+              "unknownTopLevel": {"enabled": true}
+            }
+        """.trimIndent()
+
+        val built = XrayConfigBuilder.build(
+            rawConfig = malicious,
+            tunFd = 9,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        assertEquals(
+            setOf("outbounds", "inbounds", "routing", "dns", "stats", "policy", "metrics", "env"),
+            built.keys().asSequence().toSet(),
+        )
+        assertFalse(built.has("fakedns"))
+        assertFalse(built.has("fakeDns"))
+        assertFalse(built.has("browserForwarder"))
+        assertFalse(built.has("unknownTopLevel"))
+
+        val env = built.getJSONObject("env")
+        assertEquals(1, env.length())
+        assertEquals("9", env.getString("xray.tun.fd"))
+        assertFalse(env.has("XRAY_LOCATION_ASSET"))
+        assertFalse(env.has("LD_PRELOAD"))
+
+        val routing = built.getJSONObject("routing")
+        assertFalse(routing.has("script"))
+        assertFalse(routing.has("balancers"))
+        assertEquals(
+            "https://1.1.1.1/dns-query",
+            built.getJSONObject("dns").getJSONArray("servers").getString(0),
+        )
+
+        val rules = routing.getJSONArray("rules")
+        var hasAdBlockRule = false
+        for (i in 0 until rules.length()) {
+            val rule = rules.getJSONObject(i)
+            assertFalse(rule.has("ruleSet"))
+            if (
+                rule.optString("outboundTag") == "block" &&
+                rule.optJSONArray("domain")?.optString(0) == "ads.example"
+            ) {
+                hasAdBlockRule = true
+            }
+        }
+        assertTrue(hasAdBlockRule)
+    }
+
+    @Test
+    fun keepsHealthProbeAheadOfProviderRules() {
+        val config = """
+            {
+              "outbounds": [
+                {"tag": "proxy", "protocol": "vless"}
+              ],
+              "routing": {
+                "rules": [
+                  {"type": "field", "ip": ["1.1.1.1/32", "8.8.8.8/32"], "outboundTag": "block"}
+                ]
+              }
+            }
+        """.trimIndent()
+        val built = XrayConfigBuilder.build(
+            rawConfig = config,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val rules = built.getJSONObject("routing").getJSONArray("rules")
+        val socksDns = rules.getJSONObject(0)
+        assertEquals("socks-in", socksDns.getJSONArray("inboundTag").getString(0))
+        assertEquals("53", socksDns.getString("port"))
+        assertEquals("dns-out", socksDns.getString("outboundTag"))
+
+        val socksProxy = rules.getJSONObject(1)
+        assertEquals("socks-in", socksProxy.getJSONArray("inboundTag").getString(0))
+        assertEquals("proxy", socksProxy.getString("outboundTag"))
+
+        // The provider's rule is still kept, but only after the app's probe.
+        val providerRule = rules.getJSONObject(2)
+        assertEquals("block", providerRule.getString("outboundTag"))
+        assertEquals(2, providerRule.getJSONArray("ip").length())
+    }
+
+    @Test
     fun addsDirectOutboundAndExclusionRule() {
         val built = XrayConfigBuilder.build(
             rawConfig = baseConfig,

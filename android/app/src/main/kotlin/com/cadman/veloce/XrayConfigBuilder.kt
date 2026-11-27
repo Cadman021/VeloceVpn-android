@@ -12,8 +12,9 @@ import java.util.Locale
  * Server configs are treated as untrusted input. In particular, all inbound
  * listeners are replaced with our TUN and loopback-SOCKS listeners so a
  * compromised or malformed config cannot expose a proxy on the LAN. The
- * function also provides the loopback metrics endpoint used for tunnel
- * traffic accounting.
+ * final root is rebuilt from an allowlist; server top-level fields other than
+ * outbounds and filtered routing rules are discarded. The function also
+ * provides the loopback metrics endpoint used for tunnel traffic accounting.
  */
 object XrayConfigBuilder {
     const val METRICS_PORT = 49227
@@ -46,7 +47,10 @@ object XrayConfigBuilder {
         require(socksPort in 1024..65535) { "invalid_socks_port" }
         require(metricsPort in 1024..65535) { "invalid_metrics_port" }
 
-        val root =
+        // The downloaded JSON is only a source of outbounds and filtered
+        // routing rules. The returned config is rebuilt from an allowlist so
+        // unknown top-level fields can never reach Xray.
+        val serverConfig =
             try {
                 JSONObject(rawConfig)
             } catch (_: Exception) {
@@ -54,7 +58,7 @@ object XrayConfigBuilder {
             }
 
         val outbounds =
-            root.optJSONArray("outbounds")
+            serverConfig.optJSONArray("outbounds")
                 ?: throw IllegalArgumentException("missing_outbounds")
 
         // Rebuild the outbound list with canonical direct/dns-out entries.
@@ -111,18 +115,8 @@ object XrayConfigBuilder {
                 .put("tag", "dns-out")
                 .put("protocol", "dns"),
         )
-        root.put("outbounds", sanitizedOutbounds)
 
-        // These are server-side features that either open listeners or write
-        // logs outside the app sandbox. The client owns the whole runtime.
-        root.remove("api")
-        root.remove("reverse")
-        root.remove("observatory")
-        root.remove("burstObservatory")
-        root.remove("log")
-
-        root.put(
-            "inbounds",
+        val inbounds =
             JSONArray()
                 .put(
                     JSONObject().apply {
@@ -162,10 +156,8 @@ object XrayConfigBuilder {
                             },
                         )
                     },
-                ),
-        )
+                )
 
-        val routing = root.optJSONObject("routing") ?: JSONObject()
         val rules = JSONArray()
 
         val exclusions = sanitizeExclusions(excludedIpsDomains)
@@ -180,35 +172,37 @@ object XrayConfigBuilder {
             )
         }
 
+        // Loopback SOCKS is only used by the app's own health probe. Keep it
+        // ahead of provider rules so an ad-block rule cannot cut the probe and
+        // cause a reconnect loop.
+        rules.put(
+            JSONObject()
+                .put("type", "field")
+                .put("inboundTag", JSONArray().put("socks-in"))
+                .put("port", "53")
+                .put("outboundTag", "dns-out"),
+        )
+        rules.put(
+            JSONObject()
+                .put("type", "field")
+                .put("inboundTag", JSONArray().put("socks-in"))
+                .put("outboundTag", "proxy"),
+        )
+
         // Preserve provider rules such as ad-blocking, but never keep an
         // inboundTag that points at a listener we removed, a rule that routes
         // around the proxy via `direct`, or a balancer whose selector can
         // choose an arbitrary outbound. Exclusions are the only rules allowed
         // to use direct, and they were added above with validated values.
-        val existingRules = routing.optJSONArray("rules")
-        if (existingRules != null) {
-            for (i in 0 until existingRules.length()) {
-                val rule = existingRules.optJSONObject(i) ?: continue
+        val serverRules = serverConfig.optJSONObject("routing")?.optJSONArray("rules")
+        if (serverRules != null) {
+            for (i in 0 until serverRules.length()) {
+                val rule = serverRules.optJSONObject(i) ?: continue
                 if (!isSafeRule(rule)) continue
                 rules.put(rule)
             }
         }
 
-        // Loopback SOCKS is only used by the app's own health probe. It must
-        // still be sent through the normal proxy unless it is a DNS query.
-        rules.put(
-            JSONObject()
-                .put("type", "field")
-                .put("inboundTag", JSONArray().put("socks-in"))
-                .put("port", "53")
-                .put("outboundTag", "dns-out"),
-        )
-        rules.put(
-            JSONObject()
-                .put("type", "field")
-                .put("inboundTag", JSONArray().put("socks-in"))
-                .put("outboundTag", "proxy"),
-        )
         rules.put(
             JSONObject()
                 .put("type", "field")
@@ -223,13 +217,12 @@ object XrayConfigBuilder {
                 .put("outboundTag", "proxy"),
         )
 
-        routing.put("domainStrategy", "IPIfNonMatch")
-        routing.put("rules", rules)
-        routing.remove("balancers")
-        root.put("routing", routing)
+        val routing =
+            JSONObject()
+                .put("domainStrategy", "IPIfNonMatch")
+                .put("rules", rules)
 
-        root.put(
-            "dns",
+        val dns =
             JSONObject().put(
                 "servers",
                 JSONArray()
@@ -237,12 +230,9 @@ object XrayConfigBuilder {
                     .put("https://[2606:4700:4700::1111]/dns-query")
                     .put("1.1.1.1")
                     .put("2606:4700:4700::1111"),
-            ),
-        )
+            )
 
-        root.put("stats", JSONObject())
-        root.put(
-            "policy",
+        val policy =
             JSONObject().put(
                 "system",
                 JSONObject()
@@ -250,28 +240,33 @@ object XrayConfigBuilder {
                     .put("statsInboundDownlink", true)
                     .put("statsOutboundUplink", true)
                     .put("statsOutboundDownlink", true),
-            ),
-        )
-        // The Prometheus endpoint is loopback-only and is read by MainActivity
-        // to report tunnel-specific traffic instead of device-wide totals.
-        root.put(
-            "metrics",
-            JSONObject()
-                .put("tag", "metrics")
-                .put("listen", "127.0.0.1:$metricsPort"),
-        )
+            )
 
-        val env = root.optJSONObject("env") ?: JSONObject()
-        env.put("xray.tun.fd", tunFd.toString())
-        root.put("env", env)
-
-        return root
+        // Build a new root instead of deleting known-bad keys from the server
+        // object. Anything not listed here is intentionally discarded.
+        return JSONObject()
+            .put("outbounds", sanitizedOutbounds)
+            .put("inbounds", inbounds)
+            .put("routing", routing)
+            .put("dns", dns)
+            .put("stats", JSONObject())
+            .put("policy", policy)
+            .put(
+                "metrics",
+                JSONObject()
+                    .put("tag", "metrics")
+                    .put("listen", "127.0.0.1:$metricsPort"),
+            )
+            .put("env", JSONObject().put("xray.tun.fd", tunFd.toString()))
     }
 
     private fun isSafeRule(rule: JSONObject): Boolean {
         // balancerTag selects an outbound at runtime and bypasses the
         // outboundTag check below.
         if (rule.has("balancerTag")) return false
+        // Reject external rule-set references. Every matcher must be inline
+        // so it can be validated here.
+        if (rule.has("ruleSet")) return false
         if (!rule.has("outboundTag")) return false
         if (rule.optString("outboundTag") !in safeRuleOutbounds) return false
         return !hasUnknownInboundTag(rule)
