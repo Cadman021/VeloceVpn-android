@@ -34,7 +34,6 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 class VeloceVpnService : VpnService() {
     companion object {
@@ -60,23 +59,23 @@ class VeloceVpnService : VpnService() {
         private const val TUN_IPV6_ADDRESS = "fdfe:dcba:9876::1"
         private const val TUN_IPV6_PREFIX = 126
 
+        /**
+         * Single source of truth for session identity and transitions. All
+         * entry points (app, tile, stop notification) go through it.
+         */
+        internal val session = VpnSessionLifecycle()
+
         // این پرچم‌ها از ترد/اکتیویتی دیگری خوانده می‌شوند (awaitVpnResult، کاشی Quick Settings).
-        @Volatile
-        var isRunning: Boolean = false
-            private set
-
-        @Volatile
-        var isStarting: Boolean = false
-            private set
-
-        @Volatile
-        var lastError: String? = null
-            private set
-
-        /** در حالی که سرویس منتظر شبکه/تلاش مجدد است true می‌شود. */
-        @Volatile
-        var isReconnecting: Boolean = false
-            private set
+        val isRunning: Boolean get() = session.isRunning
+        val isStarting: Boolean get() = session.isStarting
+        val isReconnecting: Boolean get() = session.isReconnecting
+        val isStopping: Boolean get() = session.isStopping
+        val activeSessionId: String? get() = session.activeSessionId
+        val activeConfigId: String? get() = session.activeConfigId
+        val requestGeneration: Long get() = session.requestGeneration
+        val lastError: String? get() = session.lastError
+        val lastRejectedSessionId: String? get() = session.lastRejectedSessionId
+        val lastRejectedReason: String? get() = session.lastRejectedReason
 
         @Volatile
         var reconnectAttempts: Int = 0
@@ -99,50 +98,11 @@ class VeloceVpnService : VpnService() {
         var statsAvailable: Boolean = false
             private set
 
-        /** Session/config currently owned by the service. */
-        @Volatile
-        var activeSessionId: String? = null
-            private set
-
-        @Volatile
-        var activeConfigId: String? = null
-            private set
-
-        @Volatile
-        var isStopping: Boolean = false
-            private set
-
-        /** Generation of the latest start/stop request handled by the service. */
-        @Volatile
-        var requestGeneration: Long = 0L
-            private set
-
-        /** A start rejected because another transition was in progress. */
-        @Volatile
-        var lastRejectedSessionId: String? = null
-            private set
-
-        @Volatile
-        var lastRejectedReason: String? = null
-            private set
-
         /**
          * Safe, credential-free state for Flutter. A start result must only be
          * considered successful when both sessionId and running match it.
          */
-        fun stateSnapshot(): Map<String, Any> =
-            mapOf(
-                "sessionId" to (activeSessionId ?: ""),
-                "configId" to (activeConfigId ?: ""),
-                "starting" to isStarting,
-                "running" to isRunning,
-                "reconnecting" to isReconnecting,
-                "stopping" to isStopping,
-                "requestGeneration" to requestGeneration,
-                "lastError" to (lastError ?: ""),
-                "lastRejectedSessionId" to (lastRejectedSessionId ?: ""),
-                "lastRejectedReason" to (lastRejectedReason ?: ""),
-            )
+        fun stateSnapshot(): Map<String, Any> = session.snapshot()
 
         fun diagnosticsSnapshot(): Map<String, Any> =
             stateSnapshot() +
@@ -182,40 +142,20 @@ class VeloceVpnService : VpnService() {
     private val xrayStarted = AtomicBoolean(false)
     private val stopRequested = AtomicBoolean(false)
 
-    // هر start/stop یک نسل جدید است؛ نتیجه‌ی یک start قدیمی نباید روی
-    // اتصال جدید اثر بگذارد.
-    private val generation = AtomicLong(0L)
-
     // startForeground باید فقط یک‌بار per-service-instance فراخوانی شود.
     @Volatile
     private var foregroundStarted = false
 
-    @Synchronized
-    private fun markStarting(sessionId: String, configId: String): Boolean {
-        if (isStarting || isStopping) {
-            // Never let a duplicate start inherit the running state of the
-            // session that already owns the service.
-            lastRejectedSessionId = sessionId
-            lastRejectedReason = if (isStarting) "start_in_progress" else "stop_in_progress"
-            Log.d(TAG, "start rejected for $sessionId: $lastRejectedReason")
-            return false
+    private fun markStarting(sessionId: String, configId: String): Long? {
+        val startGeneration = session.beginStart(sessionId, configId)
+        if (startGeneration == null) {
+            Log.d(TAG, "start rejected for $sessionId: ${session.lastRejectedReason}")
+            return null
         }
-        activeSessionId = sessionId
-        activeConfigId = configId
-        // The previous tunnel may still be tearing down, but it no longer owns
-        // this session. Reporting it as running would make a new start look
-        // successful before its own tunnel exists.
-        isRunning = false
-        isStarting = true
-        isStopping = false
-        lastRejectedSessionId = null
-        lastRejectedReason = null
-        lastError = null
-        isReconnecting = false
         reconnectAttempts = 0
         reconnectScheduled = false
         mainHandler.removeCallbacks(reconnectRunnable)
-        return true
+        return startGeneration
     }
 
     override fun onCreate() {
@@ -253,18 +193,15 @@ class VeloceVpnService : VpnService() {
                 val configId = intent.getStringExtra(EXTRA_CONFIG_ID) ?: ""
 
                 if (xrayConfigJson == null) {
-                    lastRejectedSessionId = sessionId
-                    lastRejectedReason = "missing_config"
-                    lastError = "missing_config"
+                    session.rejectStart(sessionId, "missing_config", "missing_config")
                     Log.w(TAG, "ACTION_START without config, rejecting $sessionId")
                     if (!isRunning && !isStarting) {
                         promoteToForeground(getString(R.string.vpn_connecting))
                         requestStop()
                     }
                 } else {
-                    if (markStarting(sessionId, configId)) {
-                        val startGeneration = generation.incrementAndGet()
-                        requestGeneration = startGeneration
+                    val startGeneration = markStarting(sessionId, configId)
+                    if (startGeneration != null) {
                         // سرویس ممکن است با startForegroundService() (از کاشی) اجرا شده باشد؛
                         // در این حالت باید ظرف ~۵ ثانیه startForeground صدا زده شود، وگرنه
                         // سیستم با ForegroundServiceDidNotStartInTimeException کرش می‌کند.
@@ -316,11 +253,10 @@ class VeloceVpnService : VpnService() {
         startGeneration: Long,
     ) {
         try {
-            if (generation.get() != startGeneration) return
+            if (session.generation != startGeneration) return
 
             // A new start while a tunnel is already up must release the old
             // descriptor/callback before opening a new one.
-            isRunning = false
             cleanupTunnel()
             stopRequested.set(false)
 
@@ -378,7 +314,7 @@ class VeloceVpnService : VpnService() {
             }
             tunFd = fd
 
-            if (generation.get() != startGeneration) {
+            if (session.generation != startGeneration) {
                 cleanupTunnel()
                 return
             }
@@ -401,7 +337,7 @@ class VeloceVpnService : VpnService() {
             file.writeText(xrayConfig.toString())
             configFile = file
 
-            if (generation.get() != startGeneration) {
+            if (session.generation != startGeneration) {
                 cleanupTunnel()
                 return
             }
@@ -423,19 +359,19 @@ class VeloceVpnService : VpnService() {
                 return
             }
 
-            if (stopRequested.get() || generation.get() != startGeneration) {
+            if (stopRequested.get() || session.generation != startGeneration) {
                 // کاربر حین بالا آمدن تونل قطع کرده است؛ نتیجه را نادیده بگیر.
                 Log.d(TAG, "stop requested during startup, aborting")
                 failStart("stopped", startGeneration)
                 return
             }
 
+            if (!session.markRunning(sessionId, configId, startGeneration)) {
+                Log.d(TAG, "ignoring result for superseded session $sessionId")
+                return
+            }
+
             // ۴. سرویس پیش‌زمینه از قبل بالا آمده؛ فقط وضعیت را تایید می‌کنیم.
-            activeSessionId = sessionId
-            activeConfigId = configId
-            isRunning = true
-            isStopping = false
-            isReconnecting = false
             reconnectAttempts = 0
             healthFailures = 0
             totalDownBytes = 0L
@@ -450,9 +386,7 @@ class VeloceVpnService : VpnService() {
             Log.e(TAG, "startVpn failed: ${e.javaClass.simpleName}: ${e.message}")
             failStart(e.localizedMessage ?: e.javaClass.simpleName, startGeneration)
         } finally {
-            if (generation.get() == startGeneration) {
-                isStarting = false
-            }
+            session.finishStart(startGeneration)
         }
     }
 
@@ -463,16 +397,12 @@ class VeloceVpnService : VpnService() {
         message: String,
         startGeneration: Long,
     ) {
-        if (generation.get() != startGeneration) return
-        lastError = message
-        isRunning = false
+        if (!session.failStart(startGeneration, message)) return
         cleanupTunnel()
-        isStarting = false
-        isStopping = false
 
         // A reconnect failure is retried with backoff instead of tearing the
         // foreground service down after the first transient error.
-        if (isReconnecting && !stopRequested.get() && activeConfigJson != null) {
+        if (session.isReconnecting && !stopRequested.get() && activeConfigJson != null) {
             scheduleReconnect()
             return
         }
@@ -807,18 +737,13 @@ class VeloceVpnService : VpnService() {
         if (reconnectScheduled && !immediate) return
 
         if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-            lastError = "reconnect_failed"
-            isReconnecting = false
-            isStarting = false
-            isStopping = false
-            isRunning = false
+            session.failReconnect()
             cleanupTunnel()
             stopForegroundAndSelf()
             return
         }
 
-        isReconnecting = true
-        isRunning = false
+        session.scheduleReconnect()
         reconnectScheduled = true
         mainHandler.removeCallbacks(reconnectRunnable)
 
@@ -840,16 +765,12 @@ class VeloceVpnService : VpnService() {
     }
 
     private fun reconnectNow() {
-        if (stopRequested.get() || !isReconnecting) return
+        if (stopRequested.get() || !session.isReconnecting) return
         val config = activeConfigJson ?: return
+        val reconnectGeneration = session.beginReconnect() ?: return
         reconnectScheduled = false
         reconnectAttempts++
 
-        val reconnectGeneration = generation.incrementAndGet()
-        requestGeneration = reconnectGeneration
-        isStarting = true
-        isStopping = false
-        lastError = null
         val sessionId = activeSessionId ?: "native-$reconnectGeneration"
         val configId = activeConfigId ?: ""
         worker.execute {
@@ -873,16 +794,22 @@ class VeloceVpnService : VpnService() {
      * نتیجه‌اش را نادیده بگیرد.
      */
     private fun requestStop(targetSessionId: String? = null) {
-        if (targetSessionId != null && activeSessionId != targetSessionId) {
+        if (session.beginStop(targetSessionId) == null) {
             Log.d(TAG, "ignoring stop for stale session $targetSessionId")
             return
         }
-        val stopGeneration = generation.incrementAndGet()
-        requestGeneration = stopGeneration
+        performStop()
+    }
+
+    /** Cancels only the given session if it is still starting. */
+    private fun cancelStart(targetSessionId: String?) {
+        if (!session.cancelStart(targetSessionId)) return
+        Log.d(TAG, "cancelling startup for $targetSessionId")
+        performStop()
+    }
+
+    private fun performStop() {
         stopRequested.set(true)
-        isStopping = true
-        isStarting = false
-        isReconnecting = false
         reconnectScheduled = false
         mainHandler.removeCallbacks(reconnectRunnable)
         try {
@@ -893,21 +820,9 @@ class VeloceVpnService : VpnService() {
         }
     }
 
-    /** Cancels only the given session if it is still starting. */
-    @Synchronized
-    private fun cancelStart(targetSessionId: String?) {
-        if (targetSessionId == null) return
-        if (!isStarting || activeSessionId != targetSessionId) return
-        Log.d(TAG, "cancelling startup for $targetSessionId")
-        requestStop(targetSessionId)
-    }
-
     private fun stopVpnInternal() {
         cleanupTunnel()
-        isRunning = false
-        isStarting = false
-        isReconnecting = false
-        isStopping = false
+        session.markStopped()
         reconnectScheduled = false
         mainHandler.removeCallbacks(reconnectRunnable)
         reconnectAttempts = 0
