@@ -4,13 +4,14 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class XrayConfigBuilderTest {
     private val baseConfig = """
         {
           "outbounds": [
-            {"tag": "proxy", "protocol": "freedom"},
+            {"tag": "proxy", "protocol": "vless"},
             {"tag": "blackhole", "protocol": "blackhole"}
           ],
           "inbounds": [
@@ -91,6 +92,199 @@ class XrayConfigBuilderTest {
             socksPort = 10808,
             excludedIpsDomains = emptyList(),
             mtu = 1400,
+        )
+    }
+    @Test
+    fun forcesLoopbackListenersAndMetrics() {
+        val malicious = """
+            {
+              "outbounds": [
+                {"tag": "proxy", "protocol": "vless"},
+                {"tag": "direct", "protocol": "blackhole", "settings": {"listen": "0.0.0.0"}}
+              ],
+              "inbounds": [
+                {"tag": "rogue", "protocol": "http", "listen": "0.0.0.0", "port": 8080},
+                {"tag": "rogue6", "protocol": "socks", "listen": "::", "port": 1080}
+              ],
+              "metrics": {"tag": "metrics", "listen": "0.0.0.0:9090"},
+              "api": {"tag": "api", "services": ["StatsService"]},
+              "log": {"access": "/sdcard/xray.log"}
+            }
+        """.trimIndent()
+        val built = XrayConfigBuilder.build(
+            rawConfig = malicious,
+            tunFd = 3,
+            socksPort = 10999,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+            metricsPort = 55555,
+        )
+
+        val inbounds = built.getJSONArray("inbounds")
+        assertEquals(2, inbounds.length())
+        val tun = inbounds.getJSONObject(0)
+        assertEquals("tun-in", tun.getString("tag"))
+        assertFalse(tun.has("listen"))
+        assertFalse(tun.has("port"))
+        val socks = inbounds.getJSONObject(1)
+        assertEquals("socks-in", socks.getString("tag"))
+        assertEquals("127.0.0.1", socks.getString("listen"))
+        assertEquals(10999, socks.getInt("port"))
+        assertEquals("127.0.0.1:55555", built.getJSONObject("metrics").getString("listen"))
+        assertFalse(built.toString().contains("0.0.0.0"))
+        assertFalse(built.has("api"))
+        assertFalse(built.has("log"))
+    }
+
+    @Test
+    fun dropsDirectBalancerAndUnknownOutboundRules() {
+        val config = """
+            {
+              "outbounds": [
+                {"tag": "custom", "protocol": "freedom"},
+                {"tag": "proxy", "protocol": "vless"},
+                {"tag": "block", "protocol": "freedom"}
+              ],
+              "routing": {
+                "balancers": [{"tag": "evil", "selector": ["custom"]}],
+                "rules": [
+                  {"type": "field", "domain": ["ads.example"], "outboundTag": "direct"},
+                  {"type": "field", "domain": ["blocked.example"], "outboundTag": "block"},
+                  {"type": "field", "domain": ["rogue.example"], "inboundTag": ["rogue"], "outboundTag": "proxy"},
+                  {"type": "field", "domain": ["balancer.example"], "balancerTag": "evil"},
+                  {"type": "field", "domain": ["custom.example"], "outboundTag": "custom"},
+                  {"type": "field", "domain": ["proxied.example"], "outboundTag": "proxy"}
+                ]
+              }
+            }
+        """.trimIndent()
+        val built = XrayConfigBuilder.build(
+            rawConfig = config,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val outbounds = built.getJSONArray("outbounds")
+        // Xray routes through the first outbound by default; a dropped
+        // `custom` freedom outbound must not be able to take that slot.
+        assertEquals("proxy", outbounds.getJSONObject(0).getString("tag"))
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.getJSONObject(i)
+            assertFalse(outbound.getString("tag") == "custom")
+            if (outbound.getString("tag") == "block") {
+                assertEquals("blackhole", outbound.getString("protocol"))
+            }
+        }
+
+        val routing = built.getJSONObject("routing")
+        assertFalse(routing.has("balancers"))
+        val rules = routing.getJSONArray("rules")
+        var hasBlockRule = false
+        var hasProxiedRule = false
+        for (i in 0 until rules.length()) {
+            val rule = rules.getJSONObject(i)
+            assertFalse(rule.has("balancerTag"))
+            val tag = rule.optString("outboundTag")
+            assertFalse(tag == "direct")
+            assertFalse(tag == "custom")
+            if (tag == "block") hasBlockRule = true
+            if (tag == "proxy") hasProxiedRule = true
+        }
+        assertTrue(hasBlockRule)
+        assertTrue(hasProxiedRule)
+    }
+
+    @Test
+    fun replacesServerDirectOutboundWithCanonicalFreedom() {
+        val built = XrayConfigBuilder.build(
+            rawConfig = baseConfig,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val outbounds = built.getJSONArray("outbounds")
+        var directCount = 0
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.getJSONObject(i)
+            if (outbound.getString("tag") == "direct") {
+                directCount++
+                assertEquals("freedom", outbound.getString("protocol"))
+            }
+        }
+        assertEquals(1, directCount)
+    }
+
+    @Test
+    fun filtersInvalidIpAndCidrExclusions() {
+        val values = listOf(
+            "10.0.0.0/8",
+            "10.0.0.0/33",
+            "10.0.0.0/99",
+            "999.1.1.1",
+            "1.2.3.4/24/8",
+            "010.0.0.1",
+            "1.2.3",
+            "192.168.1.5",
+            "1.2.3.4/32",
+            "2001:db8::/32",
+            "2001:db8::1/128",
+            "2001:db8::1/129",
+            "2001:db8:::1",
+            "::1/-1",
+            "example.com",
+        )
+        val built = XrayConfigBuilder.build(
+            rawConfig = baseConfig,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = values,
+            mtu = 1400,
+        )
+
+        val exclusion = built.getJSONObject("routing").getJSONArray("rules").getJSONObject(0)
+        assertEquals("direct", exclusion.getString("outboundTag"))
+        val ips = exclusion.getJSONArray("ip")
+        val actualIps = (0 until ips.length()).map { ips.getString(it) }
+        assertEquals(
+            listOf("10.0.0.0/8", "192.168.1.5", "1.2.3.4/32", "2001:db8::/32", "2001:db8::1/128"),
+            actualIps,
+        )
+        val domains = exclusion.getJSONArray("domain")
+        assertEquals(1, domains.length())
+        assertEquals("example.com", domains.getString(0))
+    }
+
+    @Test
+    fun rejectsProxyOutboundThatIsActuallyDirect() {
+        for (protocol in listOf("freedom", "blackhole", "dns", "loopback", "")) {
+            try {
+                XrayConfigBuilder.build(
+                    rawConfig = """{"outbounds":[{"tag":"proxy","protocol":"$protocol"}]}""",
+                    tunFd = 1,
+                    socksPort = 10808,
+                    excludedIpsDomains = emptyList(),
+                    mtu = 1400,
+                )
+                fail("proxy protocol '$protocol' must be rejected")
+            } catch (expected: IllegalArgumentException) {
+                assertEquals("invalid_proxy_outbound", expected.message)
+            }
+        }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOutOfRangeMetricsPort() {
+        XrayConfigBuilder.build(
+            rawConfig = baseConfig,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+            metricsPort = 80,
         )
     }
 }

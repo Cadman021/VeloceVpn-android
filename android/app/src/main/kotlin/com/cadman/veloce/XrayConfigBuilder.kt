@@ -2,6 +2,9 @@ package com.cadman.veloce
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.util.Locale
 
 /**
  * Builds the Xray config that the app is willing to run.
@@ -19,6 +22,14 @@ object XrayConfigBuilder {
 
     private val ipv4Pattern = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
     private val ipv6Pattern = Regex("^[0-9a-fA-F:]+$")
+
+    // A config may name its proxy outbound anything, but an outbound tagged
+    // `proxy` must not itself be a direct/blocking protocol. Otherwise a
+    // malicious server config could make the VPN send traffic outside the
+    // tunnel while still looking "connected".
+    private val nonProxyProtocols = setOf("freedom", "blackhole", "dns", "loopback")
+    private val blockTags = setOf("block", "blocked", "blackhole")
+    private val safeRuleOutbounds = setOf("proxy", "dns-out", "block", "blocked", "blackhole")
 
     fun build(
         rawConfig: String,
@@ -46,33 +57,61 @@ object XrayConfigBuilder {
             root.optJSONArray("outbounds")
                 ?: throw IllegalArgumentException("missing_outbounds")
 
-        var hasProxy = false
-        var hasDirect = false
-        var hasDnsOut = false
+        // Rebuild the outbound list with canonical direct/dns-out entries.
+        // This also removes duplicate proxy tags and any direct outbound whose
+        // protocol was swapped for something that is not actually direct.
+        val sanitizedOutbounds = JSONArray()
+        var proxyOutbound: JSONObject? = null
+        val blockOutbounds = JSONArray()
+        val seenBlockTags = mutableSetOf<String>()
         for (i in 0 until outbounds.length()) {
             val outbound = outbounds.optJSONObject(i) ?: continue
-            when (outbound.optString("tag")) {
-                "proxy" -> hasProxy = true
-                "direct" -> hasDirect = true
-                "dns-out" -> hasDnsOut = true
+            val tag = outbound.optString("tag")
+            when {
+                tag == "proxy" -> {
+                    if (proxyOutbound != null) continue
+                    val protocol = outbound.optString("protocol").lowercase(Locale.ROOT)
+                    if (protocol.isEmpty() || protocol in nonProxyProtocols) {
+                        throw IllegalArgumentException("invalid_proxy_outbound")
+                    }
+                    proxyOutbound = outbound
+                }
+                tag in blockTags -> {
+                    // Keep the tag that provider rules reference, but force
+                    // the protocol so a `block` rule cannot become `direct`.
+                    if (!seenBlockTags.add(tag)) continue
+                    blockOutbounds.put(
+                        JSONObject()
+                            .put("tag", tag)
+                            .put("protocol", "blackhole"),
+                    )
+                }
+                // The app owns these two outbounds; never trust a server copy.
+                tag == "direct" || tag == "dns-out" -> Unit
+                // Drop unreferenced outbounds. Xray uses the first outbound as
+                // the default route, so an unknown `freedom` entry here would
+                // bypass the proxy even if every routing rule was removed.
+                else -> Unit
             }
         }
-        if (!hasProxy) throw IllegalArgumentException("missing_proxy_outbound")
-        if (!hasDirect) {
-            outbounds.put(
-                JSONObject()
-                    .put("tag", "direct")
-                    .put("protocol", "freedom"),
-            )
+        val proxy = proxyOutbound ?: throw IllegalArgumentException("missing_proxy_outbound")
+        // The proxy must be first so Xray's default route cannot fall through
+        // to a direct/block outbound.
+        sanitizedOutbounds.put(proxy)
+        for (i in 0 until blockOutbounds.length()) {
+            sanitizedOutbounds.put(blockOutbounds.getJSONObject(i))
         }
-        if (!hasDnsOut) {
-            outbounds.put(
-                JSONObject()
-                    .put("tag", "dns-out")
-                    .put("protocol", "dns"),
-            )
-        }
-        root.put("outbounds", outbounds)
+        sanitizedOutbounds.put(
+            JSONObject()
+                .put("tag", "direct")
+                .put("protocol", "freedom"),
+        )
+        sanitizedOutbounds.put(
+            JSONObject()
+                .put("tag", "dns-out")
+                .put("protocol", "dns"),
+        )
+        root.put("outbounds", sanitizedOutbounds)
 
         // These are server-side features that either open listeners or write
         // logs outside the app sandbox. The client owns the whole runtime.
@@ -142,12 +181,15 @@ object XrayConfigBuilder {
         }
 
         // Preserve provider rules such as ad-blocking, but never keep an
-        // inboundTag that points at a listener we removed.
+        // inboundTag that points at a listener we removed, a rule that routes
+        // around the proxy via `direct`, or a balancer whose selector can
+        // choose an arbitrary outbound. Exclusions are the only rules allowed
+        // to use direct, and they were added above with validated values.
         val existingRules = routing.optJSONArray("rules")
         if (existingRules != null) {
             for (i in 0 until existingRules.length()) {
                 val rule = existingRules.optJSONObject(i) ?: continue
-                if (hasUnknownInboundTag(rule)) continue
+                if (!isSafeRule(rule)) continue
                 rules.put(rule)
             }
         }
@@ -183,6 +225,7 @@ object XrayConfigBuilder {
 
         routing.put("domainStrategy", "IPIfNonMatch")
         routing.put("rules", rules)
+        routing.remove("balancers")
         root.put("routing", routing)
 
         root.put(
@@ -225,6 +268,15 @@ object XrayConfigBuilder {
         return root
     }
 
+    private fun isSafeRule(rule: JSONObject): Boolean {
+        // balancerTag selects an outbound at runtime and bypasses the
+        // outboundTag check below.
+        if (rule.has("balancerTag")) return false
+        if (!rule.has("outboundTag")) return false
+        if (rule.optString("outboundTag") !in safeRuleOutbounds) return false
+        return !hasUnknownInboundTag(rule)
+    }
+
     private fun hasUnknownInboundTag(rule: JSONObject): Boolean {
         val tags = rule.optJSONArray("inboundTag") ?: return false
         for (i in 0 until tags.length()) {
@@ -244,6 +296,10 @@ object XrayConfigBuilder {
             if (!seen.add(item)) continue
             if (isIpLiteral(item)) {
                 ips.put(item)
+            } else if (looksLikeIpLiteral(item)) {
+                // A malformed IPv4/IPv6/CIDR must not fall through and become
+                // a domain exclusion (e.g. 999.999.999.999).
+                continue
             } else if (isDomainLiteral(item)) {
                 // The UI accepts `*.example.com`; Xray's domain matcher uses
                 // the `domain:` prefix for suffix matching.
@@ -256,12 +312,37 @@ object XrayConfigBuilder {
     private fun isIpLiteral(value: String): Boolean {
         val address = value.substringBefore('/')
         val prefix = value.substringAfter('/', "")
+        // Reject partial/junk suffixes such as 1.2.3.4/24/8.
         if (prefix.isNotEmpty() && prefix.toIntOrNull()?.let { it in 0..128 } != true) {
             return false
         }
-        if (address.contains(':')) return ipv6Pattern.matches(address)
+        if (address.contains(':')) {
+            if (!ipv6Pattern.matches(address)) return false
+            if (prefix.isNotEmpty() && prefix.toInt() !in 0..128) return false
+            return isValidIpv6(address)
+        }
         if (!ipv4Pattern.matches(address)) return false
-        return address.split('.').all { it.toIntOrNull()?.let { octet -> octet in 0..255 } == true }
+        val octets = address.split('.')
+        if (!octets.all { it.toIntOrNull()?.let { octet -> octet in 0..255 } == true }) return false
+        // Leading zeros are ambiguous (some parsers treat them as octal).
+        if (octets.any { it.length > 1 && it.startsWith('0') }) return false
+        // IPv4 prefixes are at most /32, even though the shared prefix parser
+        // above allows up to /128 for IPv6.
+        if (prefix.isNotEmpty() && prefix.toInt() !in 0..32) return false
+        return true
+    }
+
+    private fun isValidIpv6(address: String): Boolean =
+        try {
+            InetAddress.getByName(address) is Inet6Address
+        } catch (_: Exception) {
+            false
+        }
+
+    /** True when a bad value was clearly meant as an IP/CIDR, not a domain. */
+    private fun looksLikeIpLiteral(value: String): Boolean {
+        val address = value.substringBefore('/')
+        return address.contains(':') || address.matches(Regex("^[0-9.]+$"))
     }
 
     private fun isDomainLiteral(value: String): Boolean {
