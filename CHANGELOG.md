@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [1.2.0] - 2026-11-25
+## [1.2.0] - 2026-11-27
 
 ### Added
 
@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Security
 
+- Centrally downloaded Xray configs now require a detached Ed25519 signature over the exact response bytes. The app pins the `v1` public key and rejects a missing, malformed, unknown-key, hash-mismatched or invalid signature before parsing or caching; only a config verified earlier in the same process may be reused as a fallback
+- Downloaded configs are rebuilt from an allowlist: only app-owned TUN/loopback listeners and the app-owned proxy/block/direct/dns-out outbounds survive. Server-provided listeners, log/dns/env/script sections, unsupported outbounds and unvalidated routing rules are discarded; validated backend block rules remain supported
 - Imported share links are validated before storage: protocol, UUID, host, port, REALITY public key, cipher whitelist and network/security combinations are all checked
 - Custom-server configurations are generated on-device and never uploaded to the Veloce backend
 

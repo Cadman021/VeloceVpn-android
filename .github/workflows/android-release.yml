@@ -89,6 +89,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Verify backend config signatures
+        run: dart run tool/verify_live_signatures.dart
+
       - name: Build release APKs
         run: |
           flutter build apk \

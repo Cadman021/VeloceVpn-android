@@ -119,7 +119,8 @@ flutter build apk --release --split-per-abi
 ### CI and release automation
 
 - `.github/workflows/android-ci.yml` runs `flutter analyze`, `flutter test` and a debug APK build on pushes/PRs.
-- `.github/workflows/android-release.yml` runs on `v*` tags, validates that the tag matches `pubspec.yaml`, requires the four signing secrets below, builds per-ABI release APKs, writes `SHA256SUMS.txt`, uploads Dart symbols as a private artifact and publishes the GitHub Release.
+- `.github/workflows/android-release.yml` runs on `v*` tags, validates that the tag matches `pubspec.yaml`, requires the four signing secrets below, verifies a live normal and ad-block config signature from the primary backend, builds per-ABI release APKs, writes `SHA256SUMS.txt`, uploads Dart symbols as a private artifact and publishes the GitHub Release.
+- Deploy the backend signing change before tagging. The release gate uses `tool/verify_live_signatures.dart`; if the backend is still serving unsigned configs, or its `.sig` sidecars are missing, the workflow fails before building anything.
 
 Configure these repository secrets before tagging:
 
