@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Chevron that points in the reading direction (RTL-aware).
 class DirectionalChevron extends StatelessWidget {

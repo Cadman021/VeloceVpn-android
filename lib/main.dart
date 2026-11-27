@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:veloce_vpn/controllers/split_tunneling_controller.dart';
 import 'theme/theme_controller.dart';
@@ -84,11 +83,7 @@ class VeloceApp extends StatelessWidget {
             locale: Locale(lang.lang),
             supportedLocales:
                 kLanguages.map((l) => Locale(l.code)).toList(growable: false),
-            localizationsDelegates: const [
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
             // MaterialApp installs its own Directionality from the locale
             // above; wrapping it from outside the app is not enough.
             builder: (context, child) => Directionality(
