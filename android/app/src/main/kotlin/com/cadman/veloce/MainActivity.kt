@@ -39,7 +39,8 @@ class MainActivity : FlutterActivity() {
     private var pendingSplitMode: String = "exclusive"
     private var pendingSelectedApps: List<String> = emptyList()
     private var pendingExcludedIps: List<String> = emptyList()
-    private var pendingStartToken: String? = null
+    private var pendingStartSessionId: String? = null
+    private var pendingConfigId: String = ""
 
     private var lastRxBytes: Long = 0L
     private var lastTxBytes: Long = 0L
@@ -87,18 +88,22 @@ class MainActivity : FlutterActivity() {
                     val splitMode = call.argument<String>("splitMode") ?: "exclusive"
                     val selectedApps = call.argument<List<String>>("selectedApps") ?: listOf()
                     val excludedIps = call.argument<List<String>>("excludedIps") ?: listOf()
+                    val sessionId = call.argument<String>("sessionId") ?: UUID.randomUUID().toString()
+                    val configId = call.argument<String>("configId") ?: ""
 
                     if (xrayConfigJson == null) {
                         result.error("bad_args", "xrayConfigJson missing", null)
                         return@setMethodCallHandler
                     }
-
-                    val startToken = UUID.randomUUID().toString()
                     val prepareIntent = VpnService.prepare(this)
                     if (prepareIntent != null) {
                         // اگر یک درخواست قبلی هنوز معلق مانده باشد، اول آن را رد کن تا
                         // هیچ MethodChannel.Result برای همیشه بی‌پاسخ نماند.
-                        pendingResult?.success(false)
+                        pendingResult?.error(
+                            "vpn_start_superseded",
+                            "replaced by a newer start request",
+                            null,
+                        )
                         pendingResult = result
                         pendingXrayConfigJson = xrayConfigJson
                         pendingLocalSocksPort = localSocksPort
@@ -106,7 +111,8 @@ class MainActivity : FlutterActivity() {
                         pendingSplitMode = splitMode
                         pendingSelectedApps = selectedApps
                         pendingExcludedIps = excludedIps
-                        pendingStartToken = startToken
+                        pendingStartSessionId = sessionId
+                        pendingConfigId = configId
                         startActivityForResult(prepareIntent, VPN_PERMISSION_REQUEST_CODE)
                     } else {
                         try {
@@ -117,9 +123,10 @@ class MainActivity : FlutterActivity() {
                                 splitMode,
                                 selectedApps,
                                 excludedIps,
-                                startToken,
+                                sessionId,
+                                configId,
                             )
-                            awaitVpnResult(result, startToken)
+                            awaitVpnResult(result, sessionId)
                         } catch (e: Exception) {
                             result.error(
                                 "vpn_start_failed",
@@ -138,6 +145,29 @@ class MainActivity : FlutterActivity() {
                     val intent =
                         Intent(this, VeloceVpnService::class.java).apply {
                             action = VeloceVpnService.ACTION_STOP
+                            putExtra(
+                                VeloceVpnService.EXTRA_SESSION_ID,
+                                call.argument<String>("sessionId"),
+                            )
+                        }
+                    startService(intent)
+                    result.success(null)
+                }
+
+                "state" -> {
+                    result.success(VeloceVpnService.stateSnapshot())
+                }
+
+                "cancelStart" -> {
+                    val sessionId = call.argument<String>("sessionId")
+                    if (sessionId == null) {
+                        result.error("bad_args", "sessionId missing", null)
+                        return@setMethodCallHandler
+                    }
+                    val intent =
+                        Intent(this, VeloceVpnService::class.java).apply {
+                            action = VeloceVpnService.ACTION_CANCEL_START
+                            putExtra(VeloceVpnService.EXTRA_SESSION_ID, sessionId)
                         }
                     startService(intent)
                     result.success(null)
@@ -319,32 +349,63 @@ class MainActivity : FlutterActivity() {
 
     private fun awaitVpnResult(
         result: MethodChannel.Result,
-        startToken: String,
+        sessionId: String,
     ) {
         CoroutineScope(Dispatchers.IO).launch {
             var waited = 0L
-            var handled = false
-            // startService() is asynchronous. Checking isStarting immediately
-            // can return before the service has even seen the intent, which used
-            // to make the first connection fail with "unknown_error".
+            var success = false
+            var failureCode = "vpn_start_timeout"
+            var failureMessage = "timed out waiting for this session"
+
+            // startService() is asynchronous. A result is only successful when
+            // the native state belongs to this exact session; a previous
+            // tunnel's isRunning flag must never leak into a new request.
             while (waited < 30000L) {
-                if (VeloceVpnService.lastHandledStartToken == startToken) {
-                    handled = true
+                val state = VeloceVpnService.stateSnapshot()
+                val stateSession = state["sessionId"] as? String ?: ""
+                val running = state["running"] as? Boolean ?: false
+                val starting = state["starting"] as? Boolean ?: false
+                val reconnecting = state["reconnecting"] as? Boolean ?: false
+                val stopping = state["stopping"] as? Boolean ?: false
+                val lastError = state["lastError"] as? String ?: ""
+                val rejectedSession = state["lastRejectedSessionId"] as? String ?: ""
+                val rejectedReason = state["lastRejectedReason"] as? String ?: ""
+
+                if (stateSession == sessionId && running) {
+                    success = true
+                    break
                 }
-                if (VeloceVpnService.isRunning) break
-                if (handled && !VeloceVpnService.isStarting) break
+
+                if (rejectedSession == sessionId) {
+                    failureCode = "vpn_start_superseded"
+                    failureMessage = rejectedReason.ifEmpty { "start_rejected" }
+                    break
+                }
+
+                if (stateSession == sessionId) {
+                    if (!starting && !reconnecting && !stopping) {
+                        failureCode = "vpn_start_failed"
+                        failureMessage = lastError.ifEmpty { "stopped" }
+                        break
+                    }
+                } else if (stateSession.isNotEmpty() &&
+                    (running || starting || reconnecting || stopping)
+                ) {
+                    // Another session owns the service now; this request lost.
+                    failureCode = "vpn_start_superseded"
+                    failureMessage = "superseded_by_$stateSession"
+                    break
+                }
+
                 delay(150)
                 waited += 150
             }
+
             withContext(Dispatchers.Main) {
-                if (VeloceVpnService.isRunning) {
+                if (success) {
                     result.success(true)
                 } else {
-                    result.error(
-                        "vpn_start_failed",
-                        VeloceVpnService.lastError ?: "unknown_error",
-                        null,
-                    )
+                    result.error(failureCode, failureMessage, null)
                 }
             }
         }
@@ -364,11 +425,13 @@ class MainActivity : FlutterActivity() {
             val splitMode = pendingSplitMode
             val selectedApps = pendingSelectedApps
             val excludedIps = pendingExcludedIps
-            val startToken = pendingStartToken ?: UUID.randomUUID().toString()
+            val sessionId = pendingStartSessionId ?: UUID.randomUUID().toString()
+            val configId = pendingConfigId
 
             pendingResult = null
             pendingXrayConfigJson = null
-            pendingStartToken = null
+            pendingStartSessionId = null
+            pendingConfigId = ""
 
             if (resultCode == RESULT_OK && json != null) {
                 try {
@@ -379,11 +442,12 @@ class MainActivity : FlutterActivity() {
                         splitMode,
                         selectedApps,
                         excludedIps,
-                        startToken,
+                        sessionId,
+                        configId,
                     )
                     // pendingResult بالا null شد؛ باید از متغیر محلی استفاده شود، وگرنه
                     // نتیجه‌ی MethodChannel هرگز کامل نمی‌شود (اولین اتصال بی‌پاسخ می‌ماند).
-                    result?.let { awaitVpnResult(it, startToken) }
+                    result?.let { awaitVpnResult(it, sessionId) }
                 } catch (e: Exception) {
                     result?.error(
                         "vpn_start_failed",
@@ -402,7 +466,8 @@ class MainActivity : FlutterActivity() {
         pendingResult?.success(false)
         pendingResult = null
         pendingXrayConfigJson = null
-        pendingStartToken = null
+        pendingStartSessionId = null
+        pendingConfigId = ""
         super.onDestroy()
     }
 
@@ -462,7 +527,8 @@ class MainActivity : FlutterActivity() {
         splitMode: String,
         selectedApps: List<String>,
         excludedIps: List<String>,
-        startToken: String,
+        sessionId: String,
+        configId: String,
     ) {
         val actualSocksPort = chooseLocalSocksPort(localSocksPort)
         lastSampleTime = 0L
@@ -474,7 +540,8 @@ class MainActivity : FlutterActivity() {
                 action = VeloceVpnService.ACTION_START
                 putExtra(VeloceVpnService.EXTRA_XRAY_CONFIG_JSON, xrayConfigJson)
                 putExtra(VeloceVpnService.EXTRA_LOCAL_SOCKS_PORT, actualSocksPort)
-                putExtra(VeloceVpnService.EXTRA_START_TOKEN, startToken)
+                putExtra(VeloceVpnService.EXTRA_SESSION_ID, sessionId)
+                putExtra(VeloceVpnService.EXTRA_CONFIG_ID, configId)
                 putExtra("split_enabled", splitEnabled)
                 putExtra("split_mode", splitMode)
                 putStringArrayListExtra("selected_apps", ArrayList(selectedApps))
@@ -489,6 +556,7 @@ class MainActivity : FlutterActivity() {
             // این دو، تونل با split tunneling فعال ولی لیست خالی بالا می‌آمد.
             putStringSet("last_selected_apps", LinkedHashSet(selectedApps))
             putStringSet("last_excluded_ips", LinkedHashSet(excludedIps))
+            putString("last_config_id", configId)
             apply()
         }
         SecureConfigStore.save(this, xrayConfigJson)

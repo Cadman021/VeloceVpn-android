@@ -29,7 +29,11 @@ object VpnStarter {
                     VeloceVpnService.EXTRA_LOCAL_SOCKS_PORT,
                     prefs.getInt("last_socks_port", 10808),
                 )
-                putExtra(VeloceVpnService.EXTRA_START_TOKEN, UUID.randomUUID().toString())
+                putExtra(VeloceVpnService.EXTRA_SESSION_ID, UUID.randomUUID().toString())
+                putExtra(
+                    VeloceVpnService.EXTRA_CONFIG_ID,
+                    prefs.getString("last_config_id", "") ?: "",
+                )
                 putExtra("split_enabled", prefs.getBoolean("last_split_enabled", false))
                 putExtra("split_mode", prefs.getString("last_split_mode", "exclusive"))
                 putStringArrayListExtra(

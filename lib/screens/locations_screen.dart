@@ -125,6 +125,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
       VpnErrorKind.adblockFailed => t.t('errAdblockConfig'),
       VpnErrorKind.permissionDenied => t.t('errPermissionDenied'),
       VpnErrorKind.startFailed => t.t('errStartFailed'),
+      VpnErrorKind.stopFailed => t.t('errStopFailed'),
       VpnErrorKind.emptyInclusiveSelection => t.t('errEmptyInclusive'),
       VpnErrorKind.unknown => t.t('errUnknown'),
     };

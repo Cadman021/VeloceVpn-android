@@ -279,7 +279,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
           content: Text(
-            t.t('errStartFailed'),
+            vpn.lastErrorKind == VpnErrorKind.stopFailed
+                ? t.t('errStopFailed')
+                : t.t('errStartFailed'),
             style: TextStyle(color: colors.text),
           ),
           backgroundColor: colors.bgElevated,
@@ -354,7 +356,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           TextButton(
             onPressed: () async {
-              await vpn.reconnect(context.read<SplitTunnelingController>());
+              final ok =
+                  await vpn.reconnect(context.read<SplitTunnelingController>());
+              if (!ok && mounted) {
+                final t = context.read<I18n>();
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(
+                    content: Text(
+                      vpn.lastErrorKind == VpnErrorKind.stopFailed
+                          ? t.t('errStopFailed')
+                          : t.t('errStartFailed'),
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ));
+              }
             },
             child: Text(t.t('reconnect')),
           ),

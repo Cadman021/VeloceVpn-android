@@ -54,6 +54,7 @@ const Map<String, Map<String, String>> _strings = {
     'errConfigFailed': 'Could not download the server configuration. Check your connection and try again.',
     'errPermissionDenied': 'VPN permission was not granted. Allow it to connect.',
     'errStartFailed': 'Could not start the VPN.',
+    'errStopFailed': 'Could not stop the VPN. It may still be connected.',
     'errUnknown': 'Something went wrong while connecting. Please try again.',
     'download': 'Down',
     'upload': 'Up',
@@ -177,6 +178,7 @@ const Map<String, Map<String, String>> _strings = {
         'دریافت تنظیمات سرور انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.',
     'errPermissionDenied': 'مجوز VPN داده نشد. برای اتصال، اجازه دسترسی را بدهید.',
     'errStartFailed': 'راه‌اندازی VPN انجام نشد.',
+    'errStopFailed': 'توقف VPN انجام نشد؛ ممکن است همچنان متصل باشد.',
     'errUnknown': 'هنگام اتصال خطایی رخ داد. دوباره تلاش کنید.',
     'download': 'دریافت',
     'upload': 'ارسال',
@@ -385,6 +387,7 @@ const Map<String, Map<String, String>> _strings = {
     'errPermissionDenied':
         'L’autorisation VPN n’a pas été accordée. Autorisez-la pour vous connecter.',
     'errStartFailed': 'Impossible de démarrer le VPN.',
+    'errStopFailed': 'Impossible d’arrêter le VPN. Il peut être encore connecté.',
     'errUnknown': 'Une erreur est survenue pendant la connexion. Réessayez.',
   },
   'zh': {
@@ -499,6 +502,7 @@ const Map<String, Map<String, String>> _strings = {
     'errConfigFailed': '无法下载服务器配置。请检查网络连接后重试。',
     'errPermissionDenied': '未授予 VPN 权限。请允许后连接。',
     'errStartFailed': '无法启动 VPN。',
+    'errStopFailed': '无法停止 VPN，它可能仍处于连接状态。',
     'errUnknown': '连接时出错。请重试。',
   },
   'ru': {
@@ -623,6 +627,7 @@ const Map<String, Map<String, String>> _strings = {
     'errPermissionDenied':
         'Разрешение VPN не выдано. Разрешите его для подключения.',
     'errStartFailed': 'Не удалось запустить VPN.',
+    'errStopFailed': 'Не удалось остановить VPN. Он может оставаться подключённым.',
     'errUnknown': 'Ошибка при подключении. Повторите попытку.',
   },
 };

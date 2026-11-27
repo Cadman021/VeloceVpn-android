@@ -104,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         vpn.status == ConnStatus.switching) {
       await vpn.disconnect(waitForNative: true);
       HapticFeedback.lightImpact();
+      _showConnectResult();
       return;
     }
 
@@ -156,6 +157,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           message = reason.isEmpty
               ? t.t('errStartFailed')
               : '${t.t('errStartFailed')} ($reason)';
+          break;
+        case VpnErrorKind.stopFailed:
+          message = t.t('errStopFailed');
           break;
         case VpnErrorKind.emptyInclusiveSelection:
           message = t.t('errEmptyInclusive');

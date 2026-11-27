@@ -37,12 +37,23 @@ class _FakeBridge extends NativeVpnBridge {
   bool startResult;
   bool running = false;
   bool reconnecting = false;
+  bool starting = false;
+  bool stopping = false;
+  String sessionId = '';
+  String configId = '';
   int startCalls = 0;
+  int stopCalls = 0;
+  int cancelCalls = 0;
   Map<String, dynamic>? lastConfig;
+  String? lastStopSessionId;
   String? savedCustomServers;
+  Completer<bool>? startGate;
+  bool ignoreStop = false;
 
   @override
   Future<bool> start({
+    required String sessionId,
+    required String configId,
     required Map<String, dynamic> xrayConfig,
     required int localSocksPort,
     required bool splitEnabled,
@@ -52,14 +63,54 @@ class _FakeBridge extends NativeVpnBridge {
   }) async {
     startCalls++;
     lastConfig = xrayConfig;
+    this.sessionId = sessionId;
+    this.configId = configId;
+    starting = true;
+    stopping = false;
+    final gate = startGate;
+    if (gate != null) {
+      final result = await gate.future;
+      starting = false;
+      running = result;
+      return result;
+    }
     running = startResult;
+    starting = false;
     return startResult;
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop({String? sessionId}) async {
+    stopCalls++;
+    lastStopSessionId = sessionId;
+    if (sessionId != null && sessionId != this.sessionId) return;
+    if (ignoreStop) return;
+    running = false;
+    starting = false;
+    stopping = false;
+  }
+
+  @override
+  Future<void> cancelStart(String sessionId) async {
+    cancelCalls++;
+    if (this.sessionId != sessionId) return;
+    starting = false;
     running = false;
   }
+
+  @override
+  Future<NativeVpnState> state() async => NativeVpnState(
+        sessionId: sessionId,
+        configId: configId,
+        starting: starting,
+        running: running,
+        reconnecting: reconnecting,
+        stopping: stopping,
+        requestGeneration: startCalls + stopCalls,
+        lastError: '',
+        lastRejectedSessionId: '',
+        lastRejectedReason: '',
+      );
 
   @override
   Future<bool> status() async => running;
@@ -320,5 +371,163 @@ void main() {
     expect(vpn.selectedMeta?.id, next.id);
     expect(vpn.connectedMeta?.id, next.id);
     expect(bridge.startCalls, 2);
+  });
+  test('rapid connect requests are serialized and stale starts ignored',
+      () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi();
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    await vpn.selectLocation(meta);
+    bridge.startGate = Completer<bool>();
+    final first = vpn.connect(SplitTunnelingController());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(bridge.startCalls, 1);
+
+    final second = vpn.connect(SplitTunnelingController());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(bridge.cancelCalls, 1);
+
+    final gate = bridge.startGate!;
+    bridge.startGate = null;
+    gate.complete(true);
+
+    expect(await first, isFalse);
+    expect(await second, isTrue);
+    expect(bridge.startCalls, 2);
+    expect(vpn.status, ConnStatus.connected);
+    expect(vpn.connectedMeta?.id, meta.id);
+    expect(vpn.activeSessionId, bridge.sessionId);
+    expect(bridge.stopCalls, 0,
+        reason: 'the stale start must not stop the new session');
+  });
+
+  test('rapid server switches keep only the newest target', () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi();
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    await vpn.selectLocation(meta);
+    await vpn.connect(SplitTunnelingController());
+    expect(vpn.status, ConnStatus.connected);
+
+    const berlin = SelectedLocationMeta(
+      id: 'berlin-1',
+      country: 'Germany',
+      city: 'Berlin',
+      countryCode: 'de',
+    );
+    const paris = SelectedLocationMeta(
+      id: 'paris-1',
+      country: 'France',
+      city: 'Paris',
+      countryCode: 'fr',
+    );
+
+    bridge.startGate = Completer<bool>();
+    final berlinFuture = vpn.switchLocation(berlin, SplitTunnelingController());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(bridge.startCalls, 2);
+
+    final parisFuture = vpn.switchLocation(paris, SplitTunnelingController());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(bridge.cancelCalls, greaterThan(0));
+
+    final gate = bridge.startGate!;
+    bridge.startGate = null;
+    gate.complete(true);
+
+    expect(await berlinFuture, isFalse);
+    expect(await parisFuture, isTrue);
+    expect(vpn.selectedMeta?.id, paris.id);
+    expect(vpn.connectedMeta?.id, paris.id);
+    expect(vpn.status, ConnStatus.connected);
+  });
+
+  test('stop timeout keeps connected state and reports stopFailed', () async {
+    final bridge = _FakeBridge()..ignoreStop = true;
+    final api = _FakeApi();
+    final vpn = VpnController(
+      api: api,
+      bridge: bridge,
+      nativeStopTimeout: const Duration(milliseconds: 80),
+    );
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    await vpn.selectLocation(meta);
+    await vpn.connect(SplitTunnelingController());
+    final session = vpn.activeSessionId;
+    expect(session, isNotNull);
+
+    await vpn.disconnect(waitForNative: true);
+
+    expect(vpn.lastErrorKind, VpnErrorKind.stopFailed);
+    expect(vpn.status, ConnStatus.connected);
+    expect(vpn.connectedMeta?.id, meta.id);
+    expect(vpn.activeSessionId, session);
+    expect(bridge.lastStopSessionId, session);
+  });
+
+  test('switch queued behind a failed connect still connects', () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi();
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    await vpn.selectLocation(meta);
+    bridge.startGate = Completer<bool>();
+    final first = vpn.connect(SplitTunnelingController());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(bridge.startCalls, 1);
+
+    const berlin = SelectedLocationMeta(
+      id: 'berlin-1',
+      country: 'Germany',
+      city: 'Berlin',
+      countryCode: 'de',
+    );
+    // Captured while the first attempt is still connecting; by the time this
+    // runs the failed attempt has already reset status to disconnected.
+    final switched = vpn.switchLocation(berlin, SplitTunnelingController());
+
+    final gate = bridge.startGate!;
+    bridge.startGate = null;
+    gate.complete(false);
+
+    expect(await first, isFalse);
+    expect(await switched, isTrue);
+    expect(vpn.status, ConnStatus.connected);
+    expect(vpn.connectedMeta?.id, berlin.id);
+    expect(bridge.startCalls, 2);
+  });
+
+  test('syncStatus derives connectedMeta from the native config id', () async {
+    const tileMeta = SelectedLocationMeta(
+      id: 'tile-1',
+      country: 'Netherlands',
+      city: 'Amsterdam',
+      countryCode: 'nl',
+    );
+    final bridge = _FakeBridge();
+    final vpn = VpnController(api: _FakeApi(), bridge: bridge);
+    addTearDown(vpn.dispose);
+
+    await vpn.selectLocation(meta);
+    bridge.running = true;
+    bridge.sessionId = 'tile-session';
+    bridge.configId = tileMeta.id;
+
+    await vpn.syncStatus();
+
+    expect(vpn.status, ConnStatus.connected);
+    expect(vpn.connectedMeta?.id, tileMeta.id);
+    expect(vpn.connectedMeta?.id, isNot(meta.id));
+    expect(vpn.activeSessionId, 'tile-session');
   });
 }

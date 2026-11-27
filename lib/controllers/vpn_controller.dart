@@ -11,10 +11,56 @@ import '../services/models.dart';
 import '../services/share_link_parser.dart';
 import 'split_tunneling_controller.dart';
 
+class NativeVpnState {
+  const NativeVpnState({
+    required this.sessionId,
+    required this.configId,
+    required this.starting,
+    required this.running,
+    required this.reconnecting,
+    required this.stopping,
+    required this.requestGeneration,
+    required this.lastError,
+    required this.lastRejectedSessionId,
+    required this.lastRejectedReason,
+  });
+
+  factory NativeVpnState.fromMap(Map<String, dynamic> map) => NativeVpnState(
+        sessionId: map['sessionId'] as String? ?? '',
+        configId: map['configId'] as String? ?? '',
+        starting: map['starting'] as bool? ?? false,
+        running: map['running'] as bool? ?? false,
+        reconnecting: map['reconnecting'] as bool? ?? false,
+        stopping: map['stopping'] as bool? ?? false,
+        requestGeneration:
+            (map['requestGeneration'] as num?)?.toInt() ?? 0,
+        lastError: map['lastError'] as String? ?? '',
+        lastRejectedSessionId:
+            map['lastRejectedSessionId'] as String? ?? '',
+        lastRejectedReason: map['lastRejectedReason'] as String? ?? '',
+      );
+
+  final String sessionId;
+  final String configId;
+  final bool starting;
+  final bool running;
+  final bool reconnecting;
+  final bool stopping;
+  final int requestGeneration;
+  final String lastError;
+  final String lastRejectedSessionId;
+  final String lastRejectedReason;
+
+  bool get isIdle =>
+      !starting && !running && !reconnecting && !stopping;
+}
+
 class NativeVpnBridge {
   static const _channel = MethodChannel('com.cadman.veloce/control');
 
   Future<bool> start({
+    required String sessionId,
+    required String configId,
     required Map<String, dynamic> xrayConfig,
     required int localSocksPort,
     required bool splitEnabled,
@@ -23,6 +69,8 @@ class NativeVpnBridge {
     required List<String> excludedIps,
   }) async {
     final result = await _channel.invokeMethod<bool>('start', {
+      'sessionId': sessionId,
+      'configId': configId,
       'xrayConfigJson': jsonEncode(xrayConfig),
       'localSocksPort': localSocksPort,
       'splitEnabled': splitEnabled,
@@ -33,17 +81,23 @@ class NativeVpnBridge {
     return result ?? false;
   }
 
-  Future<void> stop() => _channel.invokeMethod('stop');
-
-  Future<bool> status() async {
-    final result = await _channel.invokeMethod<bool>('status');
-    return result ?? false;
+  Future<void> stop({String? sessionId}) {
+    final args = <String, dynamic>{};
+    if (sessionId != null) args['sessionId'] = sessionId;
+    return _channel.invokeMethod('stop', args);
   }
 
-  Future<bool> isNativeReconnecting() async {
-    final result = await _channel.invokeMethod<bool>('reconnecting');
-    return result ?? false;
+  Future<void> cancelStart(String sessionId) =>
+      _channel.invokeMethod('cancelStart', {'sessionId': sessionId});
+
+  Future<NativeVpnState> state() async {
+    final result = await _channel.invokeMapMethod<String, dynamic>('state');
+    return NativeVpnState.fromMap(result ?? const {});
   }
+
+  Future<bool> status() async => (await state()).running;
+
+  Future<bool> isNativeReconnecting() async => (await state()).reconnecting;
 
   Future<Map<String, dynamic>> diagnostics() async {
     final result = await _channel.invokeMapMethod<String, dynamic>('diagnostics');
@@ -89,17 +143,22 @@ enum VpnErrorKind {
   adblockFailed,
   permissionDenied,
   startFailed,
+  stopFailed,
   emptyInclusiveSelection,
   unknown,
 }
 
 class VpnController extends ChangeNotifier with WidgetsBindingObserver {
-  VpnController({ApiService? api, NativeVpnBridge? bridge})
-      : api = api ?? ApiService(),
+  VpnController({
+    ApiService? api,
+    NativeVpnBridge? bridge,
+    this.nativeStopTimeout = const Duration(seconds: 6),
+  })  : api = api ?? ApiService(),
         bridge = bridge ?? NativeVpnBridge();
 
   final NativeVpnBridge bridge;
   final ApiService api;
+  final Duration nativeStopTimeout;
 
   ConnStatus status = ConnStatus.disconnected;
   SelectedLocationMeta? selectedMeta;
@@ -150,10 +209,27 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
   Timer? _statusTimer;
   bool _disposed = false;
-  bool _connectInFlight = false;
-  bool _disconnectInFlight = false;
   bool _launchAutoConnectUsed = false;
   bool _observerAdded = false;
+
+  // Every connect/disconnect/switch runs through one serial queue. Enqueuing a
+  // newer operation bumps the epoch, so stale work can no longer mutate state.
+  Future<void> _operationTail = Future<void>.value();
+  int _operationEpoch = 0;
+  int? _runningOperationEpoch;
+  String? _runningOperationSessionId;
+  String? _activeSessionId;
+  int _sessionCounter = 0;
+  String? _lastStopError;
+
+  bool get _operationInFlight => _runningOperationEpoch != null;
+
+  String? get activeSessionId => _activeSessionId;
+
+  String _newSessionId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${_sessionCounter++}';
+
+  bool _isCurrent(int epoch) => !_disposed && epoch == _operationEpoch;
 
   Future<void> initPreferences() async {
     WidgetsBinding.instance.addObserver(this);
@@ -330,32 +406,102 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// Runs [operation] after every previously queued transition. A newer
+  /// enqueue invalidates the older epoch and cancels its native startup, so
+  /// rapid connect/switch taps cannot interleave start/stop calls.
+  Future<T> _enqueue<T>({
+    required Future<T> Function(int epoch) operation,
+    required T cancelled,
+  }) {
+    final epoch = ++_operationEpoch;
+    final previous = _operationTail;
+    final previousEpoch = _runningOperationEpoch;
+    final previousSession = _runningOperationSessionId;
+    final completer = Completer<T>();
+
+    _operationTail = () async {
+      try {
+        await previous;
+      } catch (_) {
+        // A failed operation must not poison the queue.
+      }
+      if (!_isCurrent(epoch)) {
+        completer.complete(cancelled);
+        return;
+      }
+      _runningOperationEpoch = epoch;
+      try {
+        completer.complete(await operation(epoch));
+      } catch (e, stack) {
+        completer.completeError(e, stack);
+      } finally {
+        if (_runningOperationEpoch == epoch) {
+          _runningOperationEpoch = null;
+          _runningOperationSessionId = null;
+        }
+      }
+    }();
+    _operationTail = _operationTail.catchError((_) {});
+
+    if (previousEpoch != null && previousEpoch != epoch) {
+      final sessionId = previousSession;
+      if (sessionId != null) {
+        // The native side ignores this unless that exact session is still
+        // starting; a session that already connected is left alone.
+        unawaited(bridge.cancelStart(sessionId).catchError((_) {}));
+      }
+    }
+    return completer.future;
+  }
+
   /// انتخاب لوکیشن جدید در حالی که تونل فعال است: اتصال فعلی را می‌بندد،
   /// انتخاب جدید را ذخیره می‌کند و با همان تنظیمات دوباره وصل می‌شود.
   Future<bool> switchLocation(
     SelectedLocationMeta meta,
     SplitTunnelingController split,
-  ) async {
+  ) {
+    // Captured now, not when the queued operation starts: if an earlier
+    // attempt fails while this request waits, this one must still try.
     final wasActive = status == ConnStatus.connected ||
         status == ConnStatus.connecting ||
         status == ConnStatus.reconnecting ||
         status == ConnStatus.switching;
+    return _enqueue(
+      cancelled: false,
+      operation: (epoch) async {
+        await selectLocation(meta);
+        if (!_isCurrent(epoch)) return false;
+        if (!wasActive) return true;
 
-    await selectLocation(meta);
-    if (!wasActive) return true;
-
-    status = ConnStatus.switching;
-    _statusController.add(status);
-    notifyListeners();
-
-    await disconnect(waitForNative: true);
-    return connect(split);
+        _setStatus(ConnStatus.switching);
+        if (!await _stopNative(epoch, waitForNative: true)) {
+          if (_isCurrent(epoch)) _failStop();
+          return false;
+        }
+        if (!_isCurrent(epoch)) return false;
+        return _connectInternal(split, epoch);
+      },
+    );
   }
 
-  Future<bool> reconnect(SplitTunnelingController split) async {
-    if (selectedMeta == null) return false;
-    await disconnect(waitForNative: true);
-    return connect(split);
+  Future<bool> reconnect(SplitTunnelingController split) {
+    return _enqueue(
+      cancelled: false,
+      operation: (epoch) async {
+        if (!_isCurrent(epoch) || selectedMeta == null) return false;
+        final wasActive = status == ConnStatus.connected ||
+            status == ConnStatus.connecting ||
+            status == ConnStatus.reconnecting ||
+            status == ConnStatus.switching;
+        _setStatus(ConnStatus.switching);
+        if (wasActive && !await _stopNative(epoch, waitForNative: true)) {
+          if (_isCurrent(epoch)) _failStop();
+          return false;
+        }
+        if (!_isCurrent(epoch)) return false;
+        return _connectInternal(split, epoch);
+      },
+    );
   }
 
   /// بعد از تغییر تنظیماتی که فقط با reconnect اعمال می‌شوند صدا زده می‌شود.
@@ -407,12 +553,21 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// متد اتصال که تنظیمات SplitTunnelingController را به لایه ناتیو ارسال می‌کند
-  Future<bool> connect(SplitTunnelingController splitController) async {
-    if (selectedMeta == null) return false;
-    if (_connectInFlight || status == ConnStatus.connecting) return false;
-    if (status == ConnStatus.connected) return true;
+  Future<bool> connect(SplitTunnelingController splitController) {
+    return _enqueue(
+      cancelled: false,
+      operation: (epoch) => _connectInternal(splitController, epoch),
+    );
+  }
 
-    _connectInFlight = true;
+  Future<bool> _connectInternal(
+    SplitTunnelingController splitController,
+    int epoch,
+  ) async {
+    if (!_isCurrent(epoch) || selectedMeta == null) return false;
+    if (status == ConnStatus.connected && _activeSessionId != null) return true;
+
+    final target = selectedMeta!;
     lastErrorKind = null;
     lastErrorDetail = null;
     adblockFallbackUsed = false;
@@ -420,20 +575,20 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     if (splitController.isEnabled &&
         splitController.mode == 'inclusive' &&
         splitController.selectedPackages.isEmpty) {
-      _connectInFlight = false;
       _fail(VpnErrorKind.emptyInclusiveSelection, null);
       return false;
     }
 
-    status = ConnStatus.connecting;
-    _statusController.add(status);
-    notifyListeners();
+    final sessionId = _newSessionId();
+    _activeSessionId = sessionId;
+    _runningOperationSessionId = sessionId;
+    _setStatus(ConnStatus.connecting);
 
     var usedAdblockFallback = false;
     try {
       Map<String, dynamic> xrayConfig;
-      final custom = customServerById(selectedMeta!.id);
-      if (selectedMeta!.id.startsWith(CustomServer.idPrefix)) {
+      final custom = customServerById(target.id);
+      if (target.id.startsWith(CustomServer.idPrefix)) {
         // A custom server carries its own outbound; the backend only serves
         // the shared server list. Ad-block is not available for these.
         if (custom == null) {
@@ -444,11 +599,12 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         try {
           xrayConfig = await api.fetchXrayConfig(
-            selectedMeta!.id,
+            target.id,
             adblock: adblockOn,
           );
         } on ApiHttpException catch (e) {
           debugPrint('[Connect] config download failed: $e');
+          if (!_isCurrent(epoch)) return false;
           if (!adblockOn) {
             _fail(VpnErrorKind.configFailed, null);
             return false;
@@ -463,15 +619,17 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
           }
 
           try {
-            xrayConfig = await api.fetchXrayConfig(selectedMeta!.id);
+            xrayConfig = await api.fetchXrayConfig(target.id);
             usedAdblockFallback = true;
           } catch (fallbackError) {
             debugPrint('[Connect] adblock fallback failed: $fallbackError');
+            if (!_isCurrent(epoch)) return false;
             _fail(VpnErrorKind.configFailed, null);
             return false;
           }
         } catch (e) {
           debugPrint('[Connect] adblock config download failed: $e');
+          if (!_isCurrent(epoch)) return false;
           if (!adblockOn) {
             _fail(VpnErrorKind.configFailed, null);
             return false;
@@ -481,7 +639,10 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
 
+      if (!_isCurrent(epoch)) return false;
       final ok = await bridge.start(
+        sessionId: sessionId,
+        configId: target.id,
         xrayConfig: xrayConfig,
         localSocksPort: _localSocksPort,
         splitEnabled: splitController.isEnabled,
@@ -489,45 +650,49 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         selectedApps: splitController.selectedPackages,
         excludedIps: splitController.excludedIpsDomains,
       );
+      if (!_isCurrent(epoch)) return false;
+
       if (ok) {
         status = ConnStatus.connected;
-        connectedMeta = selectedMeta;
+        connectedMeta = target;
         connectedAt = DateTime.now();
         needsReconnect = false;
         adblockFallbackUsed = usedAdblockFallback;
-        await _recordRecent(selectedMeta!);
+        await _recordRecent(target);
+        if (!_isCurrent(epoch)) return false;
         lastErrorKind = null;
         lastErrorDetail = null;
-      } else {
-        // کاربر مجوز VPN را رد کرده است (ناتیو در این حالت false برمی‌گرداند).
-        _fail(VpnErrorKind.permissionDenied, null);
-        return false;
+        _statusController.add(status);
+        notifyListeners();
+        return true;
       }
+
+      // کاربر مجوز VPN را رد کرده است (ناتیو در این حالت false برمی‌گرداند).
+      _fail(VpnErrorKind.permissionDenied, null);
+      return false;
     } on PlatformException catch (e) {
       debugPrint('[Connect] native error ${e.code}: ${e.message}');
+      if (!_isCurrent(epoch)) return false;
+      final startFailure = e.code == 'vpn_start_failed' ||
+          e.code == 'vpn_start_superseded' ||
+          e.code == 'vpn_start_timeout';
       _fail(
-        e.code == 'vpn_start_failed'
-            ? VpnErrorKind.startFailed
-            : VpnErrorKind.unknown,
+        startFailure ? VpnErrorKind.startFailed : VpnErrorKind.unknown,
         e.message,
       );
       return false;
     } catch (e) {
       debugPrint('[Connect Error]: $e');
-      _fail(VpnErrorKind.unknown, null);
+      if (!_isCurrent(epoch)) return false;
+      _fail(VpnErrorKind.unknown, e.toString());
       return false;
-    } finally {
-      _connectInFlight = false;
     }
-
-    _statusController.add(status);
-    notifyListeners();
-    return status == ConnStatus.connected;
   }
 
   void _fail(VpnErrorKind kind, String? detail) {
     lastErrorKind = kind;
     lastErrorDetail = detail;
+    _activeSessionId = null;
     status = ConnStatus.disconnected;
     connectedMeta = null;
     connectedAt = null;
@@ -551,80 +716,209 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> disconnect({bool waitForNative = false}) async {
-    if (_disconnectInFlight) return;
-    _disconnectInFlight = true;
+    await _enqueue<bool>(
+      cancelled: false,
+      operation: (epoch) => _disconnectInternal(
+        epoch,
+        waitForNative: waitForNative,
+      ),
+    );
+  }
+
+  Future<bool> _disconnectInternal(
+    int epoch, {
+    required bool waitForNative,
+  }) async {
+    if (!_isCurrent(epoch)) return false;
+    final sessionId = _activeSessionId;
+    final alreadyIdle = sessionId == null &&
+        status != ConnStatus.connected &&
+        status != ConnStatus.reconnecting &&
+        status != ConnStatus.switching;
+    if (alreadyIdle) {
+      _setDisconnected();
+      return true;
+    }
+
+    if (!await _stopNative(epoch, waitForNative: waitForNative)) {
+      if (_isCurrent(epoch)) _failStop();
+      return false;
+    }
+    if (!_isCurrent(epoch)) return false;
+    _setDisconnected();
+    return true;
+  }
+
+  /// Sends a stop targeted at the session that owns the tunnel. Returns false
+  /// for a native error, a stale-session rejection, or a stop that did not
+  /// finish within [nativeStopTimeout].
+  Future<bool> _stopNative(
+    int epoch, {
+    required bool waitForNative,
+  }) async {
+    final sessionId = _activeSessionId;
+    _lastStopError = null;
     try {
-      await bridge.stop();
-      if (waitForNative) {
-        await _waitForNativeStopped();
-      }
+      await bridge.stop(sessionId: sessionId);
     } catch (e) {
       debugPrint('[Disconnect] native stop failed: $e');
-    } finally {
-      status = ConnStatus.disconnected;
-      connectedMeta = null;
-      connectedAt = null;
+      _lastStopError = e.toString();
+      return false;
+    }
+    if (!_isCurrent(epoch)) return false;
+    if (!waitForNative) return true;
+
+    final stopped = await _waitForNativeStopped();
+    if (!stopped) _lastStopError = 'timeout';
+    return stopped;
+  }
+
+  Future<bool> _waitForNativeStopped() async {
+    final deadline = DateTime.now().add(nativeStopTimeout);
+    while (DateTime.now().isBefore(deadline)) {
+      if (_disposed) return false;
+      try {
+        final state = await bridge.state();
+        if (!state.starting &&
+            !state.running &&
+            !state.reconnecting &&
+            !state.stopping) {
+          return true;
+        }
+      } catch (e) {
+        debugPrint('[Disconnect] native state failed: $e');
+        return false;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return false;
+  }
+
+  void _setStatus(ConnStatus next) {
+    if (status == next) return;
+    status = next;
+    _statusController.add(next);
+    if (!_disposed) notifyListeners();
+  }
+
+  void _setDisconnected() {
+    _activeSessionId = null;
+    final changed = status != ConnStatus.disconnected ||
+        connectedMeta != null ||
+        connectedAt != null ||
+        lastErrorKind != null;
+    status = ConnStatus.disconnected;
+    connectedMeta = null;
+    connectedAt = null;
+    lastErrorKind = null;
+    lastErrorDetail = null;
+    if (changed) {
       _statusController.add(status);
-      _disconnectInFlight = false;
       if (!_disposed) notifyListeners();
     }
   }
 
-  Future<void> _waitForNativeStopped({
-    Duration timeout = const Duration(seconds: 6),
-  }) async {
-    final deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      try {
-        if (!await bridge.status()) return;
-      } catch (_) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+  /// The tunnel is still up (or may be); keep the connected session visible and
+  /// report the failed stop instead of silently pretending it disconnected.
+  void _failStop() {
+    lastErrorKind = VpnErrorKind.stopFailed;
+    lastErrorDetail = _lastStopError;
+    if (status == ConnStatus.switching || status == ConnStatus.connecting) {
+      status = ConnStatus.connected;
     }
+    _statusController.add(status);
+    if (!_disposed) notifyListeners();
   }
 
   /// وضعیت native را می‌خواند تا start/stop از tile یا notification هم در
   /// UI منعکس شود. این متد به‌صورت دوره‌ای هم اجرا می‌شود.
   Future<void> syncStatus() async {
-    if (_disposed || _connectInFlight || _disconnectInFlight) return;
-    final bool running;
-    final bool reconnecting;
+    if (_disposed || _operationInFlight) return;
+    final NativeVpnState state;
     try {
-      running = await bridge.status();
-      reconnecting = running ? false : await bridge.isNativeReconnecting();
+      state = await bridge.state();
     } catch (_) {
       return;
     }
-    if (_disposed) return;
+    if (_disposed || _operationInFlight) return;
 
-    if (running && status != ConnStatus.connected) {
-      status = ConnStatus.connected;
-      connectedMeta ??= selectedMeta;
+    if (state.running) {
+      _activeSessionId = state.sessionId.isEmpty ? null : state.sessionId;
+      connectedMeta = _metaForConfigId(state.configId);
       connectedAt ??= DateTime.now();
-      _statusController.add(status);
-      notifyListeners();
-    } else if (!running && reconnecting) {
-      if (status != ConnStatus.reconnecting) {
-        status = ConnStatus.reconnecting;
-        connectedMeta ??= selectedMeta;
-        connectedAt ??= DateTime.now();
-        _statusController.add(status);
-        notifyListeners();
+      if (status != ConnStatus.connected) {
+        _setStatus(ConnStatus.connected);
       }
-    } else if (!running && status == ConnStatus.connected) {
-      status = ConnStatus.disconnected;
-      connectedMeta = null;
-      connectedAt = null;
-      _statusController.add(status);
-      notifyListeners();
-    } else if (!running && status == ConnStatus.reconnecting) {
-      status = ConnStatus.disconnected;
-      connectedMeta = null;
-      connectedAt = null;
-      _statusController.add(status);
-      notifyListeners();
+      return;
     }
+
+    if (state.reconnecting) {
+      _activeSessionId = state.sessionId.isEmpty ? null : state.sessionId;
+      connectedMeta = _metaForConfigId(state.configId);
+      connectedAt ??= DateTime.now();
+      if (status != ConnStatus.reconnecting) {
+        _setStatus(ConnStatus.reconnecting);
+      }
+      return;
+    }
+
+    if (state.starting) {
+      _activeSessionId = state.sessionId.isEmpty ? null : state.sessionId;
+      if (status != ConnStatus.connecting) {
+        _setStatus(ConnStatus.connecting);
+      }
+      return;
+    }
+
+    // stopping is a transient state: keep the current status until native
+    // actually becomes idle, then fall through on the next tick.
+    if (state.stopping) return;
+
+    if (status == ConnStatus.connected ||
+        status == ConnStatus.reconnecting ||
+        status == ConnStatus.connecting ||
+        status == ConnStatus.switching) {
+      _setDisconnected();
+    }
+  }
+
+  SelectedLocationMeta? _metaForConfigId(String configId) {
+    if (configId.isEmpty) return connectedMeta;
+    if (selectedMeta?.id == configId) return selectedMeta;
+    for (final server in customServers) {
+      if (server.id == configId) {
+        return SelectedLocationMeta(
+          id: server.id,
+          country: 'Custom',
+          city: server.name,
+          countryCode: 'xx',
+        );
+      }
+    }
+    for (final recent in recentLocations) {
+      if (recent.id == configId) return recent;
+    }
+    for (final group in cachedLocations) {
+      for (final location in group.locations) {
+        if (location.id == configId) {
+          return SelectedLocationMeta(
+            id: location.id,
+            country: location.country,
+            city: location.city,
+            countryCode: location.countryCode,
+          );
+        }
+      }
+    }
+    if (connectedMeta?.id == configId) return connectedMeta;
+    // The tile can start a config that is no longer in the cached list; show
+    // the real config id rather than guessing the currently selected server.
+    return SelectedLocationMeta(
+      id: configId,
+      country: '',
+      city: configId,
+      countryCode: '',
+    );
   }
 
   Future<int?> pingLocation(String configId) async {
@@ -750,6 +1044,12 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         status == ConnStatus.switching;
     if (active && (wasSelected || wasConnected)) {
       await disconnect(waitForNative: true);
+      if (lastErrorKind == VpnErrorKind.stopFailed) {
+        // Keep the server and the connected session intact; removing its
+        // config while the tunnel is still up would leave a ghost connection.
+        notifyListeners();
+        return;
+      }
     }
 
     customServers.removeWhere((item) => item.id == server.id);
