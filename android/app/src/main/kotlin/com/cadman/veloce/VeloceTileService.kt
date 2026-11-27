@@ -1,15 +1,11 @@
 package com.cadman.veloce
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
-import android.net.VpnService
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import java.util.UUID
 
 class VeloceTileService : TileService() {
     companion object {
@@ -49,47 +45,11 @@ class VeloceTileService : TileService() {
                 }
             startService(stopIntent)
             scheduleStateRefresh(waitForStart = false)
+        } else if (VpnStarter.startFromStoredConfig(this)) {
+            scheduleStateRefresh(waitForStart = true)
         } else {
-            // دریافت آخرین کانفیگ (رمزنگاری‌شده) و تنظیمات ذخیره‌شده
-            val lastConfig = SecureConfigStore.read(this)
-            val hasVpnPermission = VpnService.prepare(this) == null
-
-            if (lastConfig != null && hasVpnPermission) {
-                val prefs = getSharedPreferences("veloce_vpn_prefs", Context.MODE_PRIVATE)
-                val startIntent =
-                    Intent(this, VeloceVpnService::class.java).apply {
-                        action = VeloceVpnService.ACTION_START
-                        putExtra(VeloceVpnService.EXTRA_XRAY_CONFIG_JSON, lastConfig)
-                        putExtra(
-                            VeloceVpnService.EXTRA_LOCAL_SOCKS_PORT,
-                            prefs.getInt("last_socks_port", 10808),
-                        )
-                        putExtra(
-                            VeloceVpnService.EXTRA_START_TOKEN,
-                            UUID.randomUUID().toString(),
-                        )
-                        putExtra("split_enabled", prefs.getBoolean("last_split_enabled", false))
-                        putExtra("split_mode", prefs.getString("last_split_mode", "exclusive"))
-                        putStringArrayListExtra(
-                            "selected_apps",
-                            ArrayList(prefs.getStringSet("last_selected_apps", emptySet()) ?: emptySet()),
-                        )
-                        putStringArrayListExtra(
-                            "excluded_ips",
-                            ArrayList(prefs.getStringSet("last_excluded_ips", emptySet()) ?: emptySet()),
-                        )
-                    }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(startIntent)
-                } else {
-                    startService(startIntent)
-                }
-                scheduleStateRefresh(waitForStart = true)
-            } else {
-                // در صورت نبود کانفیگ یا مجوز، هدایت به برنامه
-                openMainActivity()
-            }
+            // در صورت نبود کانفیگ یا مجوز، هدایت به برنامه
+            openMainActivity()
         }
     }
 

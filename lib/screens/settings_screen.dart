@@ -89,6 +89,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               );
             },
           ),
+          const SizedBox(height: 12),
+
+          // اتصال خودکار هنگام باز شدن برنامه و پس از راه‌اندازی مجدد
+          _row(
+            colors,
+            label: t.t('autoConnectOnLaunch'),
+            subtitle: t.t('autoConnectOnLaunchDesc'),
+            trailing: Switch(
+              value: vpn.autoConnectOnLaunch,
+              activeThumbColor: colors.accent,
+              onChanged: (v) =>
+                  context.read<VpnController>().setAutoConnectOnLaunch(v),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _row(
+            colors,
+            label: t.t('autoConnectOnBoot'),
+            subtitle: t.t('autoConnectOnBootDesc'),
+            trailing: Switch(
+              value: vpn.autoConnectOnBoot,
+              activeThumbColor: colors.accent,
+              onChanged: (v) =>
+                  context.read<VpnController>().setAutoConnectOnBoot(v),
+            ),
+          ),
           const SizedBox(height: 16),
 
           // انتخاب زبان
