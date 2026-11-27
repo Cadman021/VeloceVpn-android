@@ -15,6 +15,18 @@ const Duration _retryDelay = Duration(milliseconds: 300);
 
 final RegExp _configIdPattern = RegExp(r'^[A-Za-z0-9._-]+$');
 
+/// HTTP failure that carries the status code, so callers can tell a missing
+/// optional variant (404) apart from a transient network or server failure.
+class ApiHttpException implements Exception {
+  const ApiHttpException(this.statusCode, this.path);
+
+  final int statusCode;
+  final String path;
+
+  @override
+  String toString() => 'ApiHttpException($statusCode for $path)';
+}
+
 class ApiService {
   ApiService({http.Client? client, List<String>? baseUrls})
       : _client = client ?? http.Client(),
@@ -136,7 +148,10 @@ class ApiService {
     try {
       final res = await _get('/api/v1/xray/$configId$suffix.json');
       if (res.statusCode != 200) {
-        throw Exception('xray_config_fetch_failed_${res.statusCode}');
+        throw ApiHttpException(
+          res.statusCode,
+          '/api/v1/xray/$configId$suffix.json',
+        );
       }
 
       final body = _decodeJsonBody(res, 'xray-config for $configId');

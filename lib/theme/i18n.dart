@@ -129,6 +129,9 @@ const Map<String, Map<String, String>> _strings = {
     'disconnect': 'Disconnect',
     'adblockUnavailable':
         'Ad-block is not available for this server; connected without it.',
+    'dismiss': 'Dismiss',
+    'errAdblockConfig':
+        'Could not download the AdBlock configuration. To avoid connecting without ad filtering, the connection was not started. Retry, or turn off AdBlock and try again.',
     'retry': 'Retry',
     'staleData': 'Showing the offline server list. Retry to refresh.',
     'reconnectToApply': 'Reconnect to apply changes.',
@@ -248,6 +251,9 @@ const Map<String, Map<String, String>> _strings = {
     'disconnect': 'قطع اتصال',
     'adblockUnavailable':
         'مسدودساز تبلیغات برای این سرور در دسترس نیست؛ بدون آن متصل شدید.',
+    'dismiss': 'بستن',
+    'errAdblockConfig':
+        'دریافت کانفیگ AdBlock ممکن نشد. برای جلوگیری از اتصال بدون فیلتر تبلیغات، اتصال برقرار نشد. دوباره تلاش کنید یا AdBlock را خاموش کنید.',
     'retry': 'تلاش دوباره',
     'staleData': 'لیست آفلاین سرورها نمایش داده می‌شود. برای به‌روزرسانی دوباره تلاش کنید.',
     'reconnectToApply': 'برای اعمال تغییرات دوباره وصل شوید.',
@@ -365,6 +371,9 @@ const Map<String, Map<String, String>> _strings = {
     'disconnect': 'Déconnecter',
     'adblockUnavailable':
         'Le blocage de publicités n’est pas disponible pour ce serveur ; connexion sans celui-ci.',
+    'dismiss': 'Fermer',
+    'errAdblockConfig':
+        'Impossible de télécharger la configuration AdBlock. La connexion n’a pas été établie pour éviter de naviguer sans blocage des publicités. Réessayez ou désactivez AdBlock.',
     'retry': 'Réessayer',
     'staleData': 'Liste hors ligne. Réessayez pour actualiser.',
     'reconnectToApply': 'Reconnectez-vous pour appliquer les modifications.',
@@ -480,6 +489,8 @@ const Map<String, Map<String, String>> _strings = {
     'connect': '连接',
     'disconnect': '断开',
     'adblockUnavailable': '此服务器没有广告拦截配置，已使用普通配置连接。',
+    'dismiss': '关闭',
+    'errAdblockConfig': '无法下载广告拦截配置。为避免在无广告拦截的情况下连接，未建立连接。请重试或关闭广告拦截。',
     'retry': '重试',
     'staleData': '正在显示离线服务器列表。请重试。',
     'reconnectToApply': '重新连接以应用更改。',
@@ -598,6 +609,9 @@ const Map<String, Map<String, String>> _strings = {
     'disconnect': 'Отключить',
     'adblockUnavailable':
         'Блокировка рекламы недоступна для этого сервера; подключение выполнено без неё.',
+    'dismiss': 'Закрыть',
+    'errAdblockConfig':
+        'Не удалось загрузить конфигурацию AdBlock. Подключение не было установлено, чтобы не подключаться без блокировки рекламы. Повторите попытку или отключите AdBlock.',
     'retry': 'Повторить',
     'staleData': 'Показан офлайн-список серверов. Повторите попытку.',
     'reconnectToApply': 'Переподключитесь, чтобы применить изменения.',

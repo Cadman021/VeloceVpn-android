@@ -236,6 +236,8 @@ class _MyServersScreenState extends State<MyServersScreen> {
         VpnErrorKind.emptyInclusiveSelection =>
           context.read<I18n>().t('errEmptyInclusive'),
         VpnErrorKind.startFailed => context.read<I18n>().t('errStartFailed'),
+        VpnErrorKind.adblockFailed =>
+          context.read<I18n>().t('errAdblockConfig'),
         _ => context.read<I18n>().t('errConfigFailed'),
       });
     }

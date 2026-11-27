@@ -122,6 +122,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
     final colors = context.read<ThemeController>().colors;
     final message = switch (vpn.lastErrorKind!) {
       VpnErrorKind.configFailed => t.t('errConfigFailed'),
+      VpnErrorKind.adblockFailed => t.t('errAdblockConfig'),
       VpnErrorKind.permissionDenied => t.t('errPermissionDenied'),
       VpnErrorKind.startFailed => t.t('errStartFailed'),
       VpnErrorKind.emptyInclusiveSelection => t.t('errEmptyInclusive'),

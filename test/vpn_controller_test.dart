@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:veloce_vpn/controllers/split_tunneling_controller.dart';
@@ -7,10 +9,10 @@ import 'package:veloce_vpn/services/custom_server.dart';
 import 'package:veloce_vpn/services/models.dart';
 
 class _FakeApi extends ApiService {
-  _FakeApi({this.failNormal = false, this.failAdblock = false});
+  _FakeApi({this.normalError, this.adblockError});
 
-  final bool failNormal;
-  final bool failAdblock;
+  final Object? normalError;
+  final Object? adblockError;
   int calls = 0;
 
   @override
@@ -19,8 +21,8 @@ class _FakeApi extends ApiService {
     bool adblock = false,
   }) async {
     calls++;
-    if (adblock && failAdblock) throw Exception('adblock_missing');
-    if (!adblock && failNormal) throw Exception('normal_missing');
+    if (adblock && adblockError != null) throw adblockError!;
+    if (!adblock && normalError != null) throw normalError!;
     return {
       'outbounds': [
         {'tag': 'proxy', 'protocol': 'freedom'},
@@ -110,7 +112,7 @@ void main() {
 
   test('config download failure is surfaced', () async {
     final bridge = _FakeBridge();
-    final api = _FakeApi(failNormal: true);
+    final api = _FakeApi(normalError: Exception('normal_missing'));
     final vpn = VpnController(api: api, bridge: bridge);
     addTearDown(vpn.dispose);
     addTearDown(api.dispose);
@@ -124,9 +126,11 @@ void main() {
     expect(bridge.startCalls, 0);
   });
 
-  test('adblock variant falls back to the normal config', () async {
+  test('adblock 404 falls back and shows a persistent notice', () async {
     final bridge = _FakeBridge();
-    final api = _FakeApi(failAdblock: true);
+    final api = _FakeApi(
+      adblockError: const ApiHttpException(404, '/tehran-1.adblock.json'),
+    );
     final vpn = VpnController(api: api, bridge: bridge);
     addTearDown(vpn.dispose);
     addTearDown(api.dispose);
@@ -139,6 +143,71 @@ void main() {
     expect(vpn.adblockFallbackUsed, isTrue);
     expect(vpn.status, ConnStatus.connected);
     expect(api.calls, 2);
+
+    vpn.dismissAdblockFallback();
+    expect(vpn.adblockFallbackUsed, isFalse);
+  });
+
+  test('adblock server error does not fall back to the normal config',
+      () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi(
+      adblockError: const ApiHttpException(500, '/tehran-1.adblock.json'),
+    );
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    vpn.adblockOn = true;
+    await vpn.selectLocation(meta);
+    final ok = await vpn.connect(SplitTunnelingController());
+
+    expect(ok, isFalse);
+    expect(vpn.status, ConnStatus.disconnected);
+    expect(vpn.lastErrorKind, VpnErrorKind.adblockFailed);
+    expect(vpn.adblockFallbackUsed, isFalse);
+    expect(api.calls, 1);
+    expect(bridge.startCalls, 0);
+  });
+
+  test('adblock timeout does not fall back to the normal config', () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi(adblockError: TimeoutException('timeout'));
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    vpn.adblockOn = true;
+    await vpn.selectLocation(meta);
+    final ok = await vpn.connect(SplitTunnelingController());
+
+    expect(ok, isFalse);
+    expect(vpn.lastErrorKind, VpnErrorKind.adblockFailed);
+    expect(vpn.adblockFallbackUsed, isFalse);
+    expect(api.calls, 1);
+    expect(bridge.startCalls, 0);
+  });
+
+  test('adblock 404 still fails when the normal config is unavailable',
+      () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi(
+      adblockError: const ApiHttpException(404, '/tehran-1.adblock.json'),
+      normalError: Exception('normal_missing'),
+    );
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    vpn.adblockOn = true;
+    await vpn.selectLocation(meta);
+    final ok = await vpn.connect(SplitTunnelingController());
+
+    expect(ok, isFalse);
+    expect(vpn.lastErrorKind, VpnErrorKind.configFailed);
+    expect(vpn.adblockFallbackUsed, isFalse);
+    expect(api.calls, 2);
+    expect(bridge.startCalls, 0);
   });
 
   test('inclusive mode with no apps is rejected before starting Xray', () async {

@@ -130,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _showConnectResult();
   }
 
-  /// خطای آخرین تلاش اتصال یا هشدار adblock را نشان می‌دهد.
+  /// خطای آخرین تلاش اتصال را نشان می‌دهد.
   void _showConnectResult() {
     if (!mounted) return;
     final vpn = context.read<VpnController>();
@@ -144,6 +144,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           message = vpn.lastErrorDetail == 'custom_server_missing'
               ? t.t('customServerMissing')
               : t.t('errConfigFailed');
+          break;
+        case VpnErrorKind.adblockFailed:
+          message = t.t('errAdblockConfig');
           break;
         case VpnErrorKind.permissionDenied:
           message = t.t('errPermissionDenied');
@@ -163,8 +166,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
       vpn.clearError();
       _showSnack(message);
-    } else if (vpn.adblockFallbackUsed) {
-      _showSnack(t.t('adblockUnavailable'));
     }
   }
 
@@ -306,6 +307,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+
+                    if (vpn.adblockFallbackUsed && isConn) ...[
+                      const SizedBox(height: 10),
+                      _buildAdblockFallbackBanner(colors, t, vpn),
+                    ],
 
                     if (vpn.needsReconnect) ...[
                       const SizedBox(height: 10),
@@ -470,6 +476,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildAdblockFallbackBanner(
+    AppColors colors,
+    I18n t,
+    VpnController vpn,
+  ) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: colors.warning.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.warning.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.shield_outlined, color: colors.warning, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              t.t('adblockUnavailable'),
+              style: TextStyle(color: colors.textSecondary, fontSize: 11),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            tooltip: t.t('dismiss'),
+            icon: Icon(Icons.close_rounded, color: colors.textMuted, size: 16),
+            onPressed: vpn.dismissAdblockFallback,
+          ),
+        ],
       ),
     );
   }

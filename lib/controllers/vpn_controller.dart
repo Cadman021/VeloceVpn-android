@@ -86,6 +86,7 @@ enum ConnStatus { disconnected, connecting, connected, reconnecting, switching }
 /// نوع خطای قابل نمایش به کاربر در مرحله‌ی اتصال.
 enum VpnErrorKind {
   configFailed,
+  adblockFailed,
   permissionDenied,
   startFailed,
   emptyInclusiveSelection,
@@ -428,6 +429,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     _statusController.add(status);
     notifyListeners();
 
+    var usedAdblockFallback = false;
     try {
       Map<String, dynamic> xrayConfig;
       final custom = customServerById(selectedMeta!.id);
@@ -445,24 +447,37 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
             selectedMeta!.id,
             adblock: adblockOn,
           );
-        } catch (e) {
+        } on ApiHttpException catch (e) {
           debugPrint('[Connect] config download failed: $e');
           if (!adblockOn) {
             _fail(VpnErrorKind.configFailed, null);
             return false;
           }
 
-          // Ad-block is an optional variant. If the backend does not have it,
-          // fall back to the normal configuration instead of making the server
-          // unusable.
+          // Only a missing AdBlock variant is safe to replace with the normal
+          // config. Abort on timeouts, network errors and other HTTP failures
+          // so the tunnel never silently loses ad filtering.
+          if (e.statusCode != 404) {
+            _fail(VpnErrorKind.adblockFailed, 'http_${e.statusCode}');
+            return false;
+          }
+
           try {
             xrayConfig = await api.fetchXrayConfig(selectedMeta!.id);
-            adblockFallbackUsed = true;
+            usedAdblockFallback = true;
           } catch (fallbackError) {
             debugPrint('[Connect] adblock fallback failed: $fallbackError');
             _fail(VpnErrorKind.configFailed, null);
             return false;
           }
+        } catch (e) {
+          debugPrint('[Connect] adblock config download failed: $e');
+          if (!adblockOn) {
+            _fail(VpnErrorKind.configFailed, null);
+            return false;
+          }
+          _fail(VpnErrorKind.adblockFailed, 'network');
+          return false;
         }
       }
 
@@ -479,6 +494,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         connectedMeta = selectedMeta;
         connectedAt = DateTime.now();
         needsReconnect = false;
+        adblockFallbackUsed = usedAdblockFallback;
         await _recordRecent(selectedMeta!);
         lastErrorKind = null;
         lastErrorDetail = null;
@@ -524,6 +540,13 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     if (lastErrorKind == null) return;
     lastErrorKind = null;
     lastErrorDetail = null;
+    notifyListeners();
+  }
+
+  /// پنهان کردن هشدار fallback پس از این‌که کاربر آن را دید.
+  void dismissAdblockFallback() {
+    if (!adblockFallbackUsed) return;
+    adblockFallbackUsed = false;
     notifyListeners();
   }
 

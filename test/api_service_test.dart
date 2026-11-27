@@ -83,6 +83,20 @@ void main() {
     expect(calls, greaterThanOrEqualTo(2));
   });
 
+  test('missing xray variant reports its HTTP status', () async {
+    final api = ApiService(
+      client: MockClient((_) async => http.Response('not found', 404)),
+      baseUrls: ['https://example.test'],
+    );
+    addTearDown(api.dispose);
+
+    await expectLater(
+      api.fetchXrayConfig('abc_123', adblock: true),
+      throwsA(isA<ApiHttpException>()
+          .having((e) => e.statusCode, 'statusCode', 404)),
+    );
+  });
+
   test('unsafe config ids are rejected', () async {
     final api = ApiService(
       client: MockClient((_) async => http.Response('{}', 200)),
