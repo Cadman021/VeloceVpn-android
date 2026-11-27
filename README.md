@@ -176,7 +176,7 @@ The API client accepts an ordered list of base URLs (`kCentralApiBases` in `lib/
 
 - Throughput uses Xray's loopback metrics when available. For the first ~1–2 seconds after connecting, or if the metrics endpoint cannot bind, the app falls back to device-wide `TrafficStats`; that fallback is not per-tunnel accounting.
 - Auto-reconnect is bounded to six attempts with exponential backoff. After that the tunnel stops and the user must reconnect manually; aggressive OEM battery managers may also stop the service.
-- The app does not verify a cryptographic signature on downloaded server configurations in addition to HTTPS. Config hardening removes server-provided inbound listeners and logging, but a compromised backend could still return malicious outbound rules.
+- The app does not verify a cryptographic signature on downloaded server configurations in addition to HTTPS. Config hardening rebuilds the Xray root from an allowlist, drops server listeners/logging/env/scripts, restricts outbounds to one supported proxy, and preserves only validated block rules. A compromised backend can still choose the proxy endpoint/transport and inject block rules, so HTTPS remains the trust boundary.
 - The health probe uses a loopback SOCKS connection to public IP addresses (`1.1.1.1:443` / `8.8.8.8:53`); a server that blocks both destinations may look unhealthy even when other traffic works.
 - Split tunneling is per-app, not per-UID/profile; work profiles and secondary users may behave differently depending on the device.
 - Android may stop the foreground service on aggressive OEM battery managers. Users can enable Always-on VPN in Android settings for a stronger guarantee.

@@ -11,7 +11,7 @@ class XrayConfigBuilderTest {
     private val baseConfig = """
         {
           "outbounds": [
-            {"tag": "proxy", "protocol": "vless"},
+            {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}},
             {"tag": "blackhole", "protocol": "blackhole"}
           ],
           "inbounds": [
@@ -49,7 +49,7 @@ class XrayConfigBuilderTest {
         val malicious = """
             {
               "outbounds": [
-                {"tag": "proxy", "protocol": "vless"}
+                {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}}
               ],
               "inbounds": [
                 {"tag": "rogue", "protocol": "http", "listen": "0.0.0.0", "port": 8080}
@@ -125,7 +125,7 @@ class XrayConfigBuilderTest {
         val config = """
             {
               "outbounds": [
-                {"tag": "proxy", "protocol": "vless"}
+                {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}}
               ],
               "routing": {
                 "rules": [
@@ -156,6 +156,231 @@ class XrayConfigBuilderTest {
         val providerRule = rules.getJSONObject(2)
         assertEquals("block", providerRule.getString("outboundTag"))
         assertEquals(2, providerRule.getJSONArray("ip").length())
+    }
+
+    @Test
+    fun keepsRealAdBlockShapeAndDropsAppOwnedRules() {
+        val config = """
+            {
+              "log": {"loglevel": "warning"},
+              "dns": {"servers": ["8.8.8.8"]},
+              "inbounds": [
+                {"tag": "rogue", "protocol": "http", "listen": "0.0.0.0", "port": 8080}
+              ],
+              "outbounds": [
+                {
+                  "tag": "proxy",
+                  "protocol": "vless",
+                  "settings": {
+                    "vnext": [
+                      {
+                        "address": "example.com",
+                        "port": 443,
+                        "users": [
+                          {"id": "00000000-0000-0000-0000-000000000000", "encryption": "none"}
+                        ]
+                      }
+                    ]
+                  },
+                  "streamSettings": {
+                    "network": "tcp",
+                    "security": "reality",
+                    "realitySettings": {"serverName": "example.com"}
+                  }
+                },
+                {"tag": "direct", "protocol": "freedom"},
+                {"tag": "dns-out", "protocol": "dns"},
+                {"tag": "api", "protocol": "freedom"},
+                {"tag": "block", "protocol": "blackhole"}
+              ],
+              "routing": {
+                "domainStrategy": "IPIfNonMatch",
+                "rules": [
+                  {"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
+                  {"type": "field", "network": "udp,tcp", "port": "53", "outboundTag": "dns-out"},
+                  {"type": "field", "domain": ["geosite:category-ads-all"], "outboundTag": "block"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val built = XrayConfigBuilder.build(
+            rawConfig = config,
+            tunFd = 4,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val outbounds = built.getJSONArray("outbounds")
+        val tags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).getString("tag") }
+        assertEquals(listOf("proxy", "block", "direct", "dns-out"), tags)
+
+        val proxy = outbounds.getJSONObject(0)
+        assertEquals("vless", proxy.getString("protocol"))
+        assertEquals(
+            setOf("tag", "protocol", "settings", "streamSettings"),
+            proxy.keys().asSequence().toSet(),
+        )
+        assertEquals("reality", proxy.getJSONObject("streamSettings").getString("security"))
+
+        var hasAdBlockRule = false
+        var hasApiRule = false
+        var hasUntaggedDnsRule = false
+        val rules = built.getJSONObject("routing").getJSONArray("rules")
+        for (i in 0 until rules.length()) {
+            val rule = rules.getJSONObject(i)
+            val inbound = rule.optJSONArray("inboundTag")?.optString(0)
+            if (inbound == "api") hasApiRule = true
+            if (!rule.has("inboundTag") && rule.optString("port") == "53") {
+                hasUntaggedDnsRule = true
+            }
+            if (
+                rule.optString("outboundTag") == "block" &&
+                rule.optJSONArray("domain")?.optString(0) == "geosite:category-ads-all"
+            ) {
+                hasAdBlockRule = true
+            }
+        }
+        assertFalse(hasApiRule)
+        assertFalse(hasUntaggedDnsRule)
+        assertTrue(hasAdBlockRule)
+    }
+
+    @Test
+    fun keepsOnlyValidatedBlockRules() {
+        val config = """
+            {
+              "outbounds": [
+                {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}}
+              ],
+              "routing": {
+                "rules": [
+                  {"type": "field", "domain": ["geosite:category-ads-all"], "outboundTag": "block"},
+                  {"type": "field", "domain": ["ads.example"], "outboundTag": "block"},
+                  {"type": "field", "ip": ["10.0.0.0/8", "2001:db8::/32"], "outboundTag": "block"},
+                  {"type": "field", "domain": ["bad.example"], "outboundTag": "proxy"},
+                  {"type": "field", "domain": ["scope.example"], "port": "443", "outboundTag": "block"},
+                  {"type": "field", "domain": ["regexp:.*"], "outboundTag": "block"},
+                  {"type": "field", "ip": ["0.0.0.0/0", "::/0"], "outboundTag": "block"},
+                  {"type": "field", "domain": [""], "outboundTag": "block"},
+                  {"type": "field", "outboundTag": "block"},
+                  {"type": "field", "domain": ["wild.example"], "inboundTag": ["tun-in"], "outboundTag": "block"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val built = XrayConfigBuilder.build(
+            rawConfig = config,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val domains = mutableSetOf<String>()
+        val ips = mutableSetOf<String>()
+        var blockRuleCount = 0
+        val rules = built.getJSONObject("routing").getJSONArray("rules")
+        for (i in 0 until rules.length()) {
+            val rule = rules.getJSONObject(i)
+            if (rule.optString("outboundTag") != "block") continue
+            blockRuleCount++
+            val ruleDomains = rule.optJSONArray("domain")
+            if (ruleDomains != null) {
+                for (j in 0 until ruleDomains.length()) domains.add(ruleDomains.getString(j))
+            }
+            val ruleIps = rule.optJSONArray("ip")
+            if (ruleIps != null) {
+                for (j in 0 until ruleIps.length()) ips.add(ruleIps.getString(j))
+            }
+        }
+
+        assertEquals(3, blockRuleCount)
+        assertTrue(domains.contains("geosite:category-ads-all"))
+        assertTrue(domains.contains("ads.example"))
+        assertTrue(ips.contains("10.0.0.0/8"))
+        assertTrue(ips.contains("2001:db8::/32"))
+        for (dropped in listOf("bad.example", "scope.example", "wild.example", "")) {
+            assertFalse(domains.contains(dropped))
+        }
+        assertFalse(domains.any { it.startsWith("regexp:") })
+        assertFalse(ips.contains("0.0.0.0/0"))
+        assertFalse(ips.contains("::/0"))
+    }
+
+    @Test
+    fun keepsOnlySupportedProxyFields() {
+        val config = """
+            {
+              "outbounds": [
+                {
+                  "tag": "proxy",
+                  "protocol": "VLESS",
+                  "settings": {"vnext": []},
+                  "streamSettings": {"network": "tcp"},
+                  "mux": {"enabled": false},
+                  "proxySettings": {"tag": "direct"},
+                  "sendThrough": "0.0.0.0",
+                  "unknown": "value"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val built = XrayConfigBuilder.build(
+            rawConfig = config,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val proxy = built.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("proxy", proxy.getString("tag"))
+        assertEquals("vless", proxy.getString("protocol"))
+        assertEquals(
+            setOf("tag", "protocol", "settings", "streamSettings", "mux"),
+            proxy.keys().asSequence().toSet(),
+        )
+        assertEquals("tcp", proxy.getJSONObject("streamSettings").getString("network"))
+        assertFalse(proxy.has("proxySettings"))
+        assertFalse(proxy.has("sendThrough"))
+        assertFalse(proxy.has("unknown"))
+    }
+
+    @Test
+    fun acceptsSupportedProxyProtocols() {
+        for (protocol in listOf("vless", "vmess", "trojan", "shadowsocks", "VLESS")) {
+            val built = XrayConfigBuilder.build(
+                rawConfig = """{"outbounds":[{"tag":"proxy","protocol":"$protocol","settings":{"servers":[]}}]}""",
+                tunFd = 1,
+                socksPort = 10808,
+                excludedIpsDomains = emptyList(),
+                mtu = 1400,
+            )
+            assertEquals(
+                protocol.lowercase(),
+                built.getJSONArray("outbounds").getJSONObject(0).getString("protocol"),
+            )
+        }
+    }
+
+    @Test
+    fun rejectsProxyWithoutSettings() {
+        try {
+            XrayConfigBuilder.build(
+                rawConfig = """{"outbounds":[{"tag":"proxy","protocol":"vless"}]}""",
+                tunFd = 1,
+                socksPort = 10808,
+                excludedIpsDomains = emptyList(),
+                mtu = 1400,
+            )
+            fail("proxy without settings must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertEquals("invalid_proxy_outbound", expected.message)
+        }
     }
 
     @Test
@@ -213,7 +438,7 @@ class XrayConfigBuilderTest {
         val malicious = """
             {
               "outbounds": [
-                {"tag": "proxy", "protocol": "vless"},
+                {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}},
                 {"tag": "direct", "protocol": "blackhole", "settings": {"listen": "0.0.0.0"}}
               ],
               "inbounds": [
@@ -256,7 +481,7 @@ class XrayConfigBuilderTest {
             {
               "outbounds": [
                 {"tag": "custom", "protocol": "freedom"},
-                {"tag": "proxy", "protocol": "vless"},
+                {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}},
                 {"tag": "block", "protocol": "freedom"}
               ],
               "routing": {
@@ -296,7 +521,7 @@ class XrayConfigBuilderTest {
         assertFalse(routing.has("balancers"))
         val rules = routing.getJSONArray("rules")
         var hasBlockRule = false
-        var hasProxiedRule = false
+        val backendDomains = mutableSetOf<String>()
         for (i in 0 until rules.length()) {
             val rule = rules.getJSONObject(i)
             assertFalse(rule.has("balancerTag"))
@@ -304,10 +529,18 @@ class XrayConfigBuilderTest {
             assertFalse(tag == "direct")
             assertFalse(tag == "custom")
             if (tag == "block") hasBlockRule = true
-            if (tag == "proxy") hasProxiedRule = true
+            val domains = rule.optJSONArray("domain")
+            if (domains != null) {
+                for (j in 0 until domains.length()) backendDomains.add(domains.getString(j))
+            }
         }
         assertTrue(hasBlockRule)
-        assertTrue(hasProxiedRule)
+        assertTrue(backendDomains.contains("blocked.example"))
+        // Backend proxy/direct/custom rules are dropped. The app's final
+        // tun-in rule still uses `proxy`, so check the domains instead.
+        for (domain in listOf("ads.example", "rogue.example", "balancer.example", "custom.example", "proxied.example")) {
+            assertFalse(backendDomains.contains(domain))
+        }
     }
 
     @Test
@@ -373,8 +606,8 @@ class XrayConfigBuilderTest {
     }
 
     @Test
-    fun rejectsProxyOutboundThatIsActuallyDirect() {
-        for (protocol in listOf("freedom", "blackhole", "dns", "loopback", "")) {
+    fun rejectsUnsupportedProxyProtocols() {
+        for (protocol in listOf("freedom", "blackhole", "dns", "loopback", "http", "socks", "tun", "")) {
             try {
                 XrayConfigBuilder.build(
                     rawConfig = """{"outbounds":[{"tag":"proxy","protocol":"$protocol"}]}""",

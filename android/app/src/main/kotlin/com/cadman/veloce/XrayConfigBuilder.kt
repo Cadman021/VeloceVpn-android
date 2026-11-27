@@ -12,25 +12,27 @@ import java.util.Locale
  * Server configs are treated as untrusted input. In particular, all inbound
  * listeners are replaced with our TUN and loopback-SOCKS listeners so a
  * compromised or malformed config cannot expose a proxy on the LAN. The
- * final root is rebuilt from an allowlist; server top-level fields other than
- * outbounds and filtered routing rules are discarded. The function also
+ * final root is rebuilt from an allowlist; only a supported proxy outbound
+ * and validated block rules are taken from the server. The function also
  * provides the loopback metrics endpoint used for tunnel traffic accounting.
  */
 object XrayConfigBuilder {
     const val METRICS_PORT = 49227
     private const val MAX_CONFIG_BYTES = 2_000_000
     private const val MAX_EXCLUSIONS = 1_000
+    private const val MAX_BACKEND_RULES = 512
+    private const val MAX_RULE_ENTRIES = 4_096
 
     private val ipv4Pattern = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
     private val ipv6Pattern = Regex("^[0-9a-fA-F:]+$")
+    private val geoNamePattern = Regex("^[A-Za-z0-9_.!@-]+$")
 
-    // A config may name its proxy outbound anything, but an outbound tagged
-    // `proxy` must not itself be a direct/blocking protocol. Otherwise a
-    // malicious server config could make the VPN send traffic outside the
-    // tunnel while still looking "connected".
-    private val nonProxyProtocols = setOf("freedom", "blackhole", "dns", "loopback")
+    // Only protocols the app itself can parse are accepted as the proxy. This
+    // also rejects freedom/blackhole/dns/loopback, which would route around
+    // the tunnel even if the outbound tag looked harmless.
+    private val proxyProtocols = setOf("vless", "vmess", "trojan", "shadowsocks")
     private val blockTags = setOf("block", "blocked", "blackhole")
-    private val safeRuleOutbounds = setOf("proxy", "dns-out", "block", "blocked", "blackhole")
+    private val blockRuleKeys = setOf("type", "domain", "ip", "outboundTag")
 
     fun build(
         rawConfig: String,
@@ -61,40 +63,24 @@ object XrayConfigBuilder {
             serverConfig.optJSONArray("outbounds")
                 ?: throw IllegalArgumentException("missing_outbounds")
 
-        // Rebuild the outbound list with canonical direct/dns-out entries.
-        // This also removes duplicate proxy tags and any direct outbound whose
-        // protocol was swapped for something that is not actually direct.
+        // Rebuild outbounds with one proxy, a canonical block outbound, and
+        // app-owned direct/dns-out entries. Unknown outbounds are dropped
+        // because Xray uses the first outbound as its default route.
         val sanitizedOutbounds = JSONArray()
         var proxyOutbound: JSONObject? = null
-        val blockOutbounds = JSONArray()
-        val seenBlockTags = mutableSetOf<String>()
         for (i in 0 until outbounds.length()) {
             val outbound = outbounds.optJSONObject(i) ?: continue
             val tag = outbound.optString("tag")
             when {
                 tag == "proxy" -> {
                     if (proxyOutbound != null) continue
-                    val protocol = outbound.optString("protocol").lowercase(Locale.ROOT)
-                    if (protocol.isEmpty() || protocol in nonProxyProtocols) {
-                        throw IllegalArgumentException("invalid_proxy_outbound")
-                    }
-                    proxyOutbound = outbound
+                    proxyOutbound = sanitizeProxyOutbound(outbound)
                 }
-                tag in blockTags -> {
-                    // Keep the tag that provider rules reference, but force
-                    // the protocol so a `block` rule cannot become `direct`.
-                    if (!seenBlockTags.add(tag)) continue
-                    blockOutbounds.put(
-                        JSONObject()
-                            .put("tag", tag)
-                            .put("protocol", "blackhole"),
-                    )
-                }
+                // Block rules are rewritten to the one canonical block
+                // outbound below, so a server-supplied copy is unnecessary.
+                tag in blockTags -> Unit
                 // The app owns these two outbounds; never trust a server copy.
                 tag == "direct" || tag == "dns-out" -> Unit
-                // Drop unreferenced outbounds. Xray uses the first outbound as
-                // the default route, so an unknown `freedom` entry here would
-                // bypass the proxy even if every routing rule was removed.
                 else -> Unit
             }
         }
@@ -102,9 +88,11 @@ object XrayConfigBuilder {
         // The proxy must be first so Xray's default route cannot fall through
         // to a direct/block outbound.
         sanitizedOutbounds.put(proxy)
-        for (i in 0 until blockOutbounds.length()) {
-            sanitizedOutbounds.put(blockOutbounds.getJSONObject(i))
-        }
+        sanitizedOutbounds.put(
+            JSONObject()
+                .put("tag", "block")
+                .put("protocol", "blackhole"),
+        )
         sanitizedOutbounds.put(
             JSONObject()
                 .put("tag", "direct")
@@ -189,17 +177,18 @@ object XrayConfigBuilder {
                 .put("outboundTag", "proxy"),
         )
 
-        // Preserve provider rules such as ad-blocking, but never keep an
-        // inboundTag that points at a listener we removed, a rule that routes
-        // around the proxy via `direct`, or a balancer whose selector can
-        // choose an arbitrary outbound. Exclusions are the only rules allowed
-        // to use direct, and they were added above with validated values.
+        // Provider rules are limited to validated block rules. The app owns
+        // proxy, direct, DNS and health-probe routing, so a backend cannot
+        // turn an ad-block entry into a direct route or a catch-all block.
+        var backendRuleCount = 0
         val serverRules = serverConfig.optJSONObject("routing")?.optJSONArray("rules")
         if (serverRules != null) {
             for (i in 0 until serverRules.length()) {
+                if (backendRuleCount >= MAX_BACKEND_RULES) break
                 val rule = serverRules.optJSONObject(i) ?: continue
-                if (!isSafeRule(rule)) continue
-                rules.put(rule)
+                val sanitized = sanitizeBlockRule(rule) ?: continue
+                rules.put(sanitized)
+                backendRuleCount++
             }
         }
 
@@ -260,24 +249,127 @@ object XrayConfigBuilder {
             .put("env", JSONObject().put("xray.tun.fd", tunFd.toString()))
     }
 
-    private fun isSafeRule(rule: JSONObject): Boolean {
-        // balancerTag selects an outbound at runtime and bypasses the
-        // outboundTag check below.
-        if (rule.has("balancerTag")) return false
-        // Reject external rule-set references. Every matcher must be inline
-        // so it can be validated here.
-        if (rule.has("ruleSet")) return false
-        if (!rule.has("outboundTag")) return false
-        if (rule.optString("outboundTag") !in safeRuleOutbounds) return false
-        return !hasUnknownInboundTag(rule)
+    private fun sanitizeProxyOutbound(outbound: JSONObject): JSONObject {
+        val protocol = outbound.optString("protocol").lowercase(Locale.ROOT)
+        if (protocol !in proxyProtocols) {
+            throw IllegalArgumentException("invalid_proxy_outbound")
+        }
+        val settings = outbound.optJSONObject("settings")
+        if (settings == null || settings.length() == 0) {
+            throw IllegalArgumentException("invalid_proxy_outbound")
+        }
+        val sanitized =
+            JSONObject()
+                .put("tag", "proxy")
+                .put("protocol", protocol)
+                .put("settings", settings)
+
+        val streamSettings = outbound.optJSONObject("streamSettings")
+        if (streamSettings != null) {
+            sanitized.put("streamSettings", streamSettings)
+        } else if (outbound.has("streamSettings") && !outbound.isNull("streamSettings")) {
+            throw IllegalArgumentException("invalid_proxy_outbound")
+        }
+
+        val mux = outbound.optJSONObject("mux")
+        if (mux != null) {
+            sanitized.put("mux", mux)
+        } else if (outbound.has("mux") && !outbound.isNull("mux")) {
+            throw IllegalArgumentException("invalid_proxy_outbound")
+        }
+        return sanitized
     }
 
-    private fun hasUnknownInboundTag(rule: JSONObject): Boolean {
-        val tags = rule.optJSONArray("inboundTag") ?: return false
-        for (i in 0 until tags.length()) {
-            if (tags.optString(i) !in setOf("tun-in", "socks-in")) return true
+    private fun sanitizeBlockRule(rule: JSONObject): JSONObject? {
+        if (rule.optString("type", "field") != "field") return null
+        if (rule.optString("outboundTag") !in blockTags) return null
+        // Reject rules with scope matchers we do not understand. Dropping a
+        // port/source scope would silently widen a block rule.
+        if (rule.keys().asSequence().any { it !in blockRuleKeys }) return null
+        if (rule.has("domain") && rule.optJSONArray("domain") == null) return null
+        if (rule.has("ip") && rule.optJSONArray("ip") == null) return null
+
+        val domains = sanitizeBlockDomains(rule.optJSONArray("domain"))
+        val ips = sanitizeBlockIps(rule.optJSONArray("ip"))
+        if (domains.length() == 0 && ips.length() == 0) return null
+
+        return JSONObject().apply {
+            put("type", "field")
+            if (domains.length() > 0) put("domain", domains)
+            if (ips.length() > 0) put("ip", ips)
+            // All block tags are rewritten to the canonical block outbound.
+            put("outboundTag", "block")
         }
-        return false
+    }
+
+    private fun sanitizeBlockDomains(values: JSONArray?): JSONArray {
+        val domains = JSONArray()
+        if (values == null) return domains
+        val seen = HashSet<String>()
+        for (i in 0 until minOf(values.length(), MAX_RULE_ENTRIES)) {
+            val raw = values.opt(i) as? String ?: continue
+            val normalized = normalizeBlockDomain(raw.trim()) ?: continue
+            if (seen.add(normalized)) domains.put(normalized)
+        }
+        return domains
+    }
+
+    private fun normalizeBlockDomain(value: String): String? {
+        if (value.isEmpty() || value.length > 253) return null
+        if (value.any { it.isWhitespace() }) return null
+        if (value.startsWith("geosite:")) {
+            val name = value.substringAfter(':')
+            if (name.isEmpty() || name.length > 128) return null
+            return if (geoNamePattern.matches(name)) value else null
+        }
+        // regexp causes parser/runtime differences between cores and is not
+        // used by the backend fixtures. Keep the matcher grammar small.
+        if (value.startsWith("regexp:")) return null
+        if (value.startsWith("keyword:")) {
+            val keyword = value.substringAfter(':')
+            if (keyword.isEmpty() || keyword.length > 128) return null
+            return value
+        }
+        if (value.startsWith("domain:") || value.startsWith("full:")) {
+            if (value.substringAfter(':').contains('*')) return null
+            return if (isDomainLiteral(value)) value else null
+        }
+        if (value.startsWith("*.")) {
+            val domain = value.substring(2)
+            if (domain.contains('*') || !isDomainLiteral(domain)) return null
+            return "domain:$domain"
+        }
+        if (value.contains('*')) return null
+        if (looksLikeIpLiteral(value)) return null
+        return if (isDomainLiteral(value)) value else null
+    }
+
+    private fun sanitizeBlockIps(values: JSONArray?): JSONArray {
+        val ips = JSONArray()
+        if (values == null) return ips
+        val seen = HashSet<String>()
+        for (i in 0 until minOf(values.length(), MAX_RULE_ENTRIES)) {
+            val raw = values.opt(i) as? String ?: continue
+            val item = raw.trim()
+            if (item.isEmpty() || item.length > 128) continue
+            // Refuse the two trivial catch-all prefixes. A backend can still
+            // craft broad blocks, but it should not be a one-line config bug.
+            if (item == "0.0.0.0/0" || item == "::/0") continue
+            val normalized =
+                if (item.startsWith("geoip:")) {
+                    val name = item.substringAfter(':')
+                    if (name.isEmpty() || name.length > 128 || !geoNamePattern.matches(name)) {
+                        continue
+                    }
+                    item
+                } else if (isIpLiteral(item)) {
+                    item
+                } else {
+                    continue
+                }
+            if (seen.add(normalized)) ips.put(normalized)
+        }
+        return ips
     }
 
     private fun sanitizeExclusions(values: List<String>): Pair<JSONArray, JSONArray> {
