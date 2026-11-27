@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-25
+
+### Added
+
+- **Bring your own server:** import VLESS, VMess, Trojan and Shadowsocks share links, or a whole subscription URL, from a new **My Servers** screen
+- Share-link parser covering TCP, WebSocket, gRPC, HTTPUpgrade, xHTTP and HTTP/2 transports with none/TLS/REALITY security, plus SIP002 and legacy Shadowsocks links
+- Import limits (200 servers per batch, 4 KB per link) and duplicate detection based on a stable canonical-link hash
+- My Servers entry point on the home and location screens, protocol badge, per-server latency test, delete confirmation and quick switching
+- Optional auto-connect on app launch and after device reboot
+- Boot receiver that restores the last tunnel only when the user opted in and the VPN consent is still valid
+
+### Changed
+
+- Custom server credentials are stored in Android Keystore-encrypted preferences; only the canonical share link is persisted, so the Xray outbound is rebuilt from scratch on every connect
+- Quick Settings tile and boot auto-connect now share `VpnStarter`, so both paths apply the same stored split-tunneling settings
+- Version bumped to `1.2.0+3`
+
+### Security
+
+- Imported share links are validated before storage: protocol, UUID, host, port, REALITY public key, cipher whitelist and network/security combinations are all checked
+- Custom-server configurations are generated on-device and never uploaded to the Veloce backend
+
 ## [1.1.0] - 2026-11-18
 
 ### Added

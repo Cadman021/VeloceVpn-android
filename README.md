@@ -1,14 +1,16 @@
 # Veloce VPN — Android
 
-A lightweight Android VPN client built with Flutter and the [Xray-core](https://github.com/XTLS/Xray-core) native library (via `libXray`). The app downloads a health-checked server list from the Veloce backend, connects through a local TUN interface, and provides per-app split tunneling, domain/IP exclusions, an ad-block server variant and a Quick Settings tile.
+A lightweight Android VPN client built with Flutter and the [Xray-core](https://github.com/XTLS/Xray-core) native library (via `libXray`). The app downloads a health-checked server list from the Veloce backend or imports your own VLESS/VMess/Trojan/Shadowsocks servers, connects through a local TUN interface, and provides per-app split tunneling, domain/IP exclusions, an ad-block server variant and a Quick Settings tile.
 
-> **Status:** Android-only, 1.1.0. The iOS, web, Windows, Linux and macOS folders are Flutter template leftovers and are not supported.
+> **Status:** Android-only, 1.2.0. The iOS, web, Windows, Linux and macOS folders are Flutter template leftovers and are not supported.
 
 ---
 
 ## Features
 
 - Server list grouped by country, with search, favorites and recent connections
+- Bring your own server: import VLESS, VMess, Trojan or Shadowsocks share links, or a subscription URL, and manage them in **My Servers**
+- Optional auto-connect when the app opens and after the device reboots
 - Latency test for one server or all servers, plus an “optimal server” shortcut
 - Xray TUN mode with TCP/UDP, DNS interception and a foreground service notification
 - Optional ad-block configuration (`*.adblock.json` on the backend)
@@ -44,7 +46,7 @@ Veloce is not distributed on Google Play. Sideloading means you are responsible 
 
 ## First run
 
-1. Tap the location card and pick a country/city, or tap the lightning icon to test latency.
+1. Tap the location card and pick a country/city, or tap the lightning icon to test latency. To use your own server instead, open **My Servers** (server icon) and paste a share link or subscription URL.
 2. Tap the power button. The first connection asks for the system VPN permission.
 3. The notification and the Quick Settings tile show the tunnel state.
 4. Use **Settings → Split Tunneling** to choose which apps bypass the tunnel, and **IP & Hostname Exclusions** for domains/IP ranges that must stay outside it.
@@ -59,7 +61,8 @@ Changing the location while connected switches the tunnel automatically. Changin
 - The app requests the candidate list and Xray configuration from `https://api.honeyface.ir`; as with any HTTPS request, that server sees your IP address and standard request metadata.
 - The update checker requests the public GitHub Releases API at most once per day. GitHub sees the user's IP address and a generic User-Agent; no account, device ID or analytics identifier is sent.
 - VPN traffic is carried by third-party servers. Veloce does not operate every server in the list and cannot guarantee an operator's logging policy.
-- Server configurations contain connection credentials. The last configuration is stored encrypted with Android Keystore, the temporary Xray config file lives in `noBackupFilesDir` and is deleted when the tunnel stops, and Android cloud backup/device-to-device transfer is disabled.
+- Server configurations contain connection credentials. The last configuration and your imported custom servers are stored encrypted with Android Keystore, the temporary Xray config file lives in `noBackupFilesDir` and is deleted when the tunnel stops, and Android cloud backup/device-to-device transfer is disabled.
+- A subscription URL is fetched directly from the address you enter, not through the Veloce backend. That provider sees your IP address and request metadata, and its terms apply.
 - Country flags are rendered locally as Unicode emoji; the app does not request flag images from an external CDN.
 
 Read the [Privacy Policy](docs/privacy-policy.md) and [Terms of Service](docs/terms-of-service.md). Have them reviewed for the jurisdictions where you distribute the app; they are also published from the `docs/` folder for GitHub Pages.
@@ -130,8 +133,8 @@ Configure these repository secrets before tagging:
 Then bump `version:` in `pubspec.yaml`, commit, and push a matching tag:
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 ---
@@ -145,8 +148,8 @@ lib/
     vpn_controller.dart         connection state, API calls, preferences
     split_tunneling_controller.dart
     update_controller.dart      GitHub release check and dismissal state
-  screens/                      splash, home, locations, settings, split tunneling
-  services/                     API client, release/version services and models
+  screens/                      splash, home, locations, my servers, settings, split tunneling
+  services/                     API client, share-link parser, custom server model, release/version services
   theme/                        colors, Material theme, i18n
   widgets/                      country flag
 android/app/src/main/kotlin/com/cadman/veloce/
@@ -154,7 +157,9 @@ android/app/src/main/kotlin/com/cadman/veloce/
   VeloceVpnService.kt           VpnService + Xray TUN lifecycle, reconnect, health/metrics
   XrayConfigBuilder.kt          sanitizes downloaded configs and adds safe listeners
   VeloceTileService.kt          Quick Settings tile
-  SecureConfigStore.kt          Keystore-encrypted last-config cache
+  VpnStarter.kt                 shared start path for the tile and boot receiver
+  BootReceiver.kt               optional auto-connect after reboot
+  SecureConfigStore.kt          Keystore-encrypted config and custom-server storage
 ```
 
 Backend contract used by the client:

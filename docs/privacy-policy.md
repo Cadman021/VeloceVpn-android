@@ -1,6 +1,6 @@
 # Veloce VPN — Privacy Policy
 
-**Last updated: 2026-11-18**
+**Last updated: 2026-11-25**
 
 This policy describes what the Veloce VPN Android application (“Veloce”, “the app”) does with information. It does not describe the independent logging practices of third-party VPN servers or network operators.
 
@@ -20,8 +20,9 @@ The app stores the following locally:
 - Selected server, favorites and recent connections
 - Split-tunneling mode, selected apps and IP/domain exclusions
 - The last downloaded Xray configuration, so the Quick Settings tile can reconnect without reopening the app
+- Custom servers you import (VLESS, VMess, Trojan, Shadowsocks share links or a subscription), plus the auto-connect preferences
 
-This information stays in the app's private storage. It is not sent to Veloce and is removed when you clear the app's data or uninstall it. Android cloud backup and device-to-device transfer of app data are disabled in the app manifest. The last Xray configuration contains server credentials and is encrypted at rest with a key held by Android Keystore; the temporary working config is kept in `noBackupFilesDir` and deleted when the tunnel stops.
+This information stays in the app's private storage. It is not sent to Veloce and is removed when you clear the app's data or uninstall it. Android cloud backup and device-to-device transfer of app data are disabled in the app manifest. The last Xray configuration and your imported custom servers contain server credentials and are encrypted at rest with a key held by Android Keystore; the temporary working config is kept in `noBackupFilesDir` and deleted when the tunnel stops.
 
 ## Information processed when you use the service
 
@@ -34,6 +35,10 @@ When you open the app or connect, it sends HTTPS requests to `api.honeyface.ir` 
 - Standard HTTP metadata such as the client user agent and TLS information
 
 This data is used to serve the requested content, keep the service healthy and prevent abuse. Veloce does not sell it. Server-side logs, if any, are retained only as long as needed for operation and security.
+
+### Subscription imports
+
+If you add a custom server by subscription URL, the app requests that URL directly from the provider you entered. It does not go through the Veloce backend. The subscription provider therefore sees your IP address, the time of the request and a generic Veloce User-Agent, and its own privacy policy applies. The downloaded server list is parsed on your device and only stored locally, encrypted as described above.
 
 ### VPN traffic
 
@@ -52,7 +57,8 @@ The app does not integrate Telegram. The backend may collect publicly available 
 - **VPN (BIND_VPN_SERVICE):** required to create the system tunnel. Android shows a separate consent dialog.
 - **Notifications:** used to show the ongoing VPN status and the disconnect action. On Android 13+ this is a runtime permission.
 - **Query all packages:** used only to display installed apps for split tunneling. The list is processed on-device and is not uploaded.
-- **Internet / network state:** required to download the server list and detect connectivity changes.
+- **Internet / network state:** required to download the server list, fetch subscription URLs you add and detect connectivity changes.
+- **Receive boot completed:** used only to restore the last tunnel after the device restarts, and only when you enable auto-connect after reboot.
 
 ## Children
 

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are applied to the latest released version (1.1.x). Development builds from `main` are not supported releases and may not receive backports.
+Security fixes are applied to the latest released version (1.2.x). Development builds from `main` are not supported releases and may not receive backports.
 
 ## Reporting a vulnerability
 
@@ -24,6 +24,7 @@ In scope:
 
 - VPN permission, tunnel lifecycle and kill-switch/leak behaviour
 - Storage of downloaded Xray configurations and credentials
+- Imported share links, subscription fetching and custom-server config generation
 - MethodChannel/native bridge input validation
 - Network request handling, TLS usage and downloaded-config trust
 - Split-tunneling and IP/domain exclusion bypasses

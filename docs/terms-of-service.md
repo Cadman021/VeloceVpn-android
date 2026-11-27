@@ -1,12 +1,12 @@
 # Veloce VPN — Terms of Service
 
-**Last updated: 2026-11-17**
+**Last updated: 2026-11-25**
 
 By installing or using the Veloce VPN Android application (“Veloce”, “the app”), you agree to these terms. If you do not agree, do not use the app.
 
 ## 1. What Veloce is
 
-Veloce is a client that connects your device to VPN servers using the Xray protocol. Server configurations are supplied by a backend and may point to servers operated by third parties. Veloce is not a guarantee of anonymity, censorship circumvention in every network, or uninterrupted availability.
+Veloce is a client that connects your device to VPN servers using the Xray protocol. Server configurations are supplied by a backend and may point to servers operated by third parties; you can also import your own server links. Veloce is not a guarantee of anonymity, censorship circumvention in every network, or uninterrupted availability.
 
 ## 2. Acceptable use
 
@@ -22,7 +22,7 @@ You are responsible for the traffic you send through the service and for complyi
 
 ## 3. Third-party servers and content
 
-Veloce does not operate every server in the list and does not control their logging, availability, speed or security. Server operators may change or block access at any time. Country flags or other third-party content may be loaded from external services.
+Veloce does not operate every server in the list and does not control their logging, availability, speed or security. Server operators may change or block access at any time. When you import a server or subscription, you are responsible for that server, its operator and the subscription provider's terms; Veloce does not verify or endorse it. Country flags are rendered locally and are not loaded from external services.
 
 ## 4. No warranty
 
