@@ -74,7 +74,7 @@ Read the [Privacy Policy](docs/privacy-policy.md) and [Terms of Service](docs/te
 ### Prerequisites
 
 - Flutter **3.47.0** stable (Dart 3.13+) — test with the version pinned in `.metadata`
-- JDK **17** or newer
+- JDK **21** or newer (AGP 9.3 lint uses JDK 21 APIs)
 - Android SDK with platform/build-tools matching `compileSdk` (currently API 36)
 - The `android/app/libs/libXray.aar` file (already in this repository)
 
