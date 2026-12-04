@@ -8,12 +8,12 @@ A lightweight Android VPN client built with Flutter and the [Xray-core](https://
 
 ## Screenshots
 
-Captured from the development build on a physical Android device, with Persian RTL and the dark theme. The personal system status area is cropped out.
+Captured from the development build on a physical Android device, with the app set to English and the dark theme. The personal system status area is cropped out. See the [Persian README](README.fa.md#تصاویر-برنامه) for Persian RTL screenshots.
 
 <p align="center">
-  <img src="docs/images/home-fa-dark.png" width="250" alt="Veloce home screen in Persian">
-  <img src="docs/images/locations-fa-dark.png" width="250" alt="Country and server selection">
-  <img src="docs/images/settings-fa-dark.png" width="250" alt="Veloce settings in Persian">
+  <img src="docs/images/home-en-dark.png" width="250" alt="Veloce home screen in English">
+  <img src="docs/images/locations-en-dark.png" width="250" alt="Country and server selection in English">
+  <img src="docs/images/settings-en-dark.png" width="250" alt="Veloce settings in English">
 </p>
 
 ---
