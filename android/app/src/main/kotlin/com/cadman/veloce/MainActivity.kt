@@ -211,9 +211,11 @@ class MainActivity : FlutterActivity() {
                     }
 
                     CoroutineScope(Dispatchers.IO).launch {
-                        val tempFile = File(cacheDir, "ping_${System.currentTimeMillis()}.json")
+                        var tempFile: File? = null
                         try {
-                            tempFile.writeText(xrayConfigJson)
+                            val configFile = File.createTempFile("ping_", ".json", noBackupFilesDir)
+                            tempFile = configFile
+                            configFile.writeText(xrayConfigJson)
 
                             val request =
                                 JSONObject().apply {
@@ -222,7 +224,7 @@ class MainActivity : FlutterActivity() {
                                     put(
                                         "payload",
                                         JSONObject().apply {
-                                            put("configs", JSONArray().put(JSONObject().put("configPath", tempFile.absolutePath)))
+                                             put("configs", JSONArray().put(JSONObject().put("configPath", configFile.absolutePath)))
                                             // واحد timeout دست libXray است (ثانیه).
                                             put("timeout", 10)
                                             put("url", "https://www.google.com/generate_204")
@@ -281,7 +283,7 @@ class MainActivity : FlutterActivity() {
                             android.util.Log.w("VelocePing", "testPing failed: ${e.javaClass.simpleName}: ${e.message}")
                             withContext(Dispatchers.Main) { result.success(null) }
                         } finally {
-                            if (tempFile.exists()) tempFile.delete()
+                            tempFile?.delete()
                         }
                     }
                 }
