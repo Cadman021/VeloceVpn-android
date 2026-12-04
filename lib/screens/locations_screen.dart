@@ -117,6 +117,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
       VpnErrorKind.permissionDenied => t.t('errPermissionDenied'),
       VpnErrorKind.startFailed => t.t('errStartFailed'),
       VpnErrorKind.stopFailed => t.t('errStopFailed'),
+      VpnErrorKind.reconnectFailed => t.t('errReconnectFailed'),
       VpnErrorKind.emptyInclusiveSelection => t.t('errEmptyInclusive'),
       VpnErrorKind.unknown => t.t('errUnknown'),
     };

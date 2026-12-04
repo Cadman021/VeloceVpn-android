@@ -49,6 +49,7 @@ class _FakeBridge extends NativeVpnBridge {
   String? savedCustomServers;
   Completer<bool>? startGate;
   bool ignoreStop = false;
+  String lastError = '';
 
   @override
   Future<bool> start({
@@ -65,6 +66,7 @@ class _FakeBridge extends NativeVpnBridge {
     lastConfig = xrayConfig;
     this.sessionId = sessionId;
     this.configId = configId;
+    lastError = '';
     starting = true;
     stopping = false;
     final gate = startGate;
@@ -107,7 +109,7 @@ class _FakeBridge extends NativeVpnBridge {
     reconnecting: reconnecting,
     stopping: stopping,
     requestGeneration: startCalls + stopCalls,
-    lastError: '',
+    lastError: lastError,
     lastRejectedSessionId: '',
     lastRejectedReason: '',
   );
@@ -317,6 +319,108 @@ void main() {
     await vpn.syncStatus();
     expect(vpn.status, ConnStatus.disconnected);
   });
+
+  test(
+    'reconnect failure persists through snapshots until acknowledged',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
+      await vpn.selectLocation(meta);
+      await vpn.connect(SplitTunnelingController());
+      vpn.markSettingsChanged();
+      bridge
+        ..running = false
+        ..reconnecting = true;
+      await vpn.syncStatus();
+      bridge
+        ..reconnecting = false
+        ..lastError = 'reconnect_failed';
+
+      await vpn.syncStatus();
+      expect(vpn.status, ConnStatus.disconnected);
+      expect(vpn.connectedMeta, isNull);
+      expect(vpn.needsReconnect, isFalse);
+      expect(vpn.lastErrorKind, VpnErrorKind.reconnectFailed);
+      await vpn.syncStatus();
+      expect(vpn.lastErrorKind, VpnErrorKind.reconnectFailed);
+
+      vpn.clearError();
+      await vpn.syncStatus();
+      expect(vpn.lastErrorKind, isNull);
+    },
+  );
+
+  test(
+    'opening Flutter after tile recovery fails surfaces the result',
+    () async {
+      final bridge = _FakeBridge()
+        ..sessionId = 'tile-failed'
+        ..configId = meta.id
+        ..lastError = 'reconnect_failed';
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
+
+      await vpn.syncStatus();
+      expect(vpn.lastErrorKind, VpnErrorKind.reconnectFailed);
+      bridge
+        ..sessionId = 'tile-retry'
+        ..lastError = ''
+        ..running = true;
+      await vpn.syncStatus();
+      expect(vpn.lastErrorKind, isNull);
+      expect(vpn.status, ConnStatus.connected);
+      expect(vpn.activeSessionId, 'tile-retry');
+    },
+  );
+
+  test(
+    'intentional disconnect during recovery has no failure result',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
+      await vpn.selectLocation(meta);
+      await vpn.connect(SplitTunnelingController());
+      bridge
+        ..running = false
+        ..reconnecting = true;
+      await vpn.syncStatus();
+
+      bridge.reconnecting = false;
+      await vpn.disconnect(waitForNative: true);
+      await vpn.syncStatus();
+      expect(vpn.status, ConnStatus.disconnected);
+      expect(vpn.lastErrorKind, isNull);
+    },
+  );
+
+  test(
+    'another session cannot report a recovery failure for the active one',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
+      await vpn.selectLocation(meta);
+      await vpn.connect(SplitTunnelingController());
+      bridge
+        ..sessionId = 'old-session'
+        ..running = false
+        ..lastError = 'reconnect_failed';
+
+      await vpn.syncStatus();
+      await vpn.syncStatus();
+      expect(vpn.lastErrorKind, isNull);
+    },
+  );
 
   test('custom server connects without the backend', () async {
     const link =

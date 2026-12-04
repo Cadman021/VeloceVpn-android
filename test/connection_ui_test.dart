@@ -27,6 +27,7 @@ class _Bridge extends NativeVpnBridge {
   String sessionId = '';
   bool running = false;
   bool reconnecting = false;
+  String lastError = '';
   int starts = 0;
   int stops = 0;
 
@@ -36,6 +37,7 @@ class _Bridge extends NativeVpnBridge {
     'sessionId': sessionId,
     'running': running,
     'reconnecting': reconnecting,
+    'lastError': lastError,
   });
 
   @override
@@ -54,6 +56,7 @@ class _Bridge extends NativeVpnBridge {
     this.sessionId = sessionId;
     running = true;
     reconnecting = false;
+    lastError = '';
     return true;
   }
 
@@ -76,7 +79,23 @@ class _NoUpdates extends UpdateController {
 class _Vpn extends VpnController {
   _Vpn({required super.api, required super.bridge});
 
+  int connectCalls = 0;
+  bool connectImmediately = false;
   Future<bool>? selection;
+
+  @override
+  Future<bool> connect(SplitTunnelingController splitController) {
+    connectCalls++;
+    if (connectImmediately) {
+      status = ConnStatus.connected;
+      connectedMeta = selectedMeta;
+      lastErrorKind = null;
+      lastErrorDetail = null;
+      notifyListeners();
+      return Future.value(true);
+    }
+    return super.connect(splitController);
+  }
 
   @override
   Future<bool> switchLocation(
@@ -225,5 +244,55 @@ void main() {
       find.descendant(of: nextRow, matching: find.text('ACTIVE')),
       findsNothing,
     );
+  });
+
+  testWidgets('failed recovery stays visible and retry starts a connection', (
+    tester,
+  ) async {
+    await vpn.selectLocation(old);
+    bridge
+      ..running = true
+      ..configId = old.id
+      ..sessionId = 'initial-session';
+    await vpn.syncStatus();
+    await show(tester, const HomeScreen());
+    bridge
+      ..running = false
+      ..lastError = 'reconnect_failed';
+    await vpn.syncStatus();
+    await tester.pump();
+
+    final message = I18n().t('errReconnectFailed');
+    expect(find.text(message), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+    await vpn.syncStatus();
+    await tester.pump();
+    expect(find.text(message), findsOneWidget);
+
+    vpn.connectImmediately = true;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(vpn.connectCalls, 1);
+    expect(vpn.status, ConnStatus.connected);
+    expect(find.text(message), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('dismissed recovery stays hidden after native polling', (
+    tester,
+  ) async {
+    bridge
+      ..sessionId = 'tile-failed'
+      ..lastError = 'reconnect_failed';
+    await show(tester, const HomeScreen());
+    await tester.pump();
+    expect(find.text(I18n().t('errReconnectFailed')), findsOneWidget);
+
+    await tester.tap(find.text('Dismiss'));
+    await tester.pump();
+    await vpn.syncStatus();
+    await tester.pump();
+    expect(find.text(I18n().t('errReconnectFailed')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

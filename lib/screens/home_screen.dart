@@ -95,12 +95,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _togglePower() async {
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact().catchError((_) {}));
 
     final vpn = context.read<VpnController>();
     if (vpn.hasActiveConnection) {
       await vpn.disconnect(waitForNative: true);
-      HapticFeedback.lightImpact();
+      unawaited(HapticFeedback.lightImpact().catchError((_) {}));
       _showConnectResult();
       return;
     }
@@ -158,6 +158,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         case VpnErrorKind.stopFailed:
           message = t.t('errStopFailed');
           break;
+        case VpnErrorKind.reconnectFailed:
+          // This failure remains visible in the recovery card until retry or
+          // explicit dismissal, including after periodic native snapshots.
+          return;
         case VpnErrorKind.emptyInclusiveSelection:
           message = t.t('errEmptyInclusive');
           break;
@@ -352,6 +356,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       _buildReconnectBanner(colors, t),
                     ],
 
+                    if (vpn.lastErrorKind == VpnErrorKind.reconnectFailed) ...[
+                      const SizedBox(height: 10),
+                      _buildRecoveryBanner(colors, t, vpn),
+                    ],
+
                     const SizedBox(height: 40),
 
                     // ── دکمه مرکزی Power ────────────────────────────────
@@ -529,6 +538,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   String _locationName(String country, String city) =>
       [country, city].where((part) => part.isNotEmpty).join(' - ');
+
+  Widget _buildRecoveryBanner(AppColors colors, I18n t, VpnController vpn) {
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.bgElevated,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.warning),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              t.t('errReconnectFailed'),
+              style: TextStyle(color: colors.text, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: _togglePower,
+                  child: Text(t.t('retry')),
+                ),
+                TextButton(
+                  onPressed: vpn.clearError,
+                  child: Text(t.t('dismiss')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildAdblockFallbackBanner(
     AppColors colors,

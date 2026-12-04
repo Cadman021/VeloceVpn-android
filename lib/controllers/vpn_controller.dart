@@ -143,6 +143,7 @@ enum VpnErrorKind {
   permissionDenied,
   startFailed,
   stopFailed,
+  reconnectFailed,
   emptyInclusiveSelection,
   unknown,
 }
@@ -222,6 +223,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   String? _activeSessionId;
   int _sessionCounter = 0;
   String? _lastStopError;
+  String? _handledReconnectFailureSessionId;
 
   bool get _operationInFlight => _runningOperationEpoch != null;
 
@@ -696,11 +698,13 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     status = ConnStatus.disconnected;
     connectedMeta = null;
     connectedAt = null;
+    needsReconnect = false;
+    adblockFallbackUsed = false;
     _statusController.add(status);
     if (!_disposed) notifyListeners();
   }
 
-  /// پاک کردن خطای نمایش‌داده‌شده (بعد از نمایش SnackBar).
+  /// Acknowledge a displayed error without replaying it on the next snapshot.
   void clearError() {
     if (lastErrorKind == null) return;
     lastErrorKind = null;
@@ -807,6 +811,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     status = ConnStatus.disconnected;
     connectedMeta = null;
     connectedAt = null;
+    needsReconnect = false;
+    adblockFallbackUsed = false;
     lastErrorKind = null;
     lastErrorDetail = null;
     if (changed) {
@@ -847,6 +853,11 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       final sessionChanged =
           previousSession != _activeSessionId ||
           previousConfig != connectedMeta?.id;
+      final recovered = lastErrorKind == VpnErrorKind.reconnectFailed;
+      if (recovered) {
+        lastErrorKind = null;
+        lastErrorDetail = null;
+      }
       if (sessionChanged) connectedAt = null;
       connectedAt ??= DateTime.now();
       final next = state.running
@@ -854,7 +865,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
           : ConnStatus.reconnecting;
       if (status != next) {
         _setStatus(next);
-      } else if (sessionChanged) {
+      } else if (sessionChanged || recovered) {
         notifyListeners();
       }
       return;
@@ -862,6 +873,10 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
     if (state.starting) {
       _activeSessionId = state.sessionId.isEmpty ? null : state.sessionId;
+      if (lastErrorKind == VpnErrorKind.reconnectFailed) {
+        lastErrorKind = null;
+        lastErrorDetail = null;
+      }
       if (status != ConnStatus.connecting) {
         _setStatus(ConnStatus.connecting);
       }
@@ -872,12 +887,18 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     // actually becomes idle, then fall through on the next tick.
     if (state.stopping) return;
 
-    if (status == ConnStatus.connected ||
-        status == ConnStatus.reconnecting ||
-        status == ConnStatus.connecting ||
-        status == ConnStatus.switching) {
-      _setDisconnected();
+    if (state.lastError == 'reconnect_failed' &&
+        state.sessionId.isNotEmpty &&
+        state.sessionId != _handledReconnectFailureSessionId) {
+      _handledReconnectFailureSessionId = state.sessionId;
+      // Also recover the result when Flutter opens after the tile's session
+      // has already exhausted its retries. Ignore another session's error.
+      if (_activeSessionId == null || state.sessionId == _activeSessionId) {
+        _fail(VpnErrorKind.reconnectFailed, null);
+        return;
+      }
     }
+    if (hasActiveConnection) _setDisconnected();
   }
 
   SelectedLocationMeta? _metaForConfigId(String configId) {
