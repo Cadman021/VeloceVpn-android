@@ -474,6 +474,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       operation: (epoch) async {
         await selectLocation(meta);
         if (!_isCurrent(epoch)) return false;
+        if (lastErrorKind == VpnErrorKind.reconnectFailed) clearError();
         if (!wasActive) return true;
 
         _setStatus(ConnStatus.switching);

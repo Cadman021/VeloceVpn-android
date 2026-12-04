@@ -378,6 +378,33 @@ void main() {
     },
   );
 
+  test('choosing a new server acknowledges the old recovery failure', () async {
+    final bridge = _FakeBridge();
+    final api = _FakeApi();
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+    await vpn.selectLocation(meta);
+    await vpn.connect(SplitTunnelingController());
+    bridge
+      ..running = false
+      ..lastError = 'reconnect_failed';
+    await vpn.syncStatus();
+    expect(vpn.lastErrorKind, VpnErrorKind.reconnectFailed);
+
+    const next = SelectedLocationMeta(
+      id: 'berlin-1',
+      country: 'Germany',
+      city: 'Berlin',
+      countryCode: 'de',
+    );
+    expect(await vpn.switchLocation(next, SplitTunnelingController()), isTrue);
+    expect(vpn.selectedMeta?.id, next.id);
+    expect(vpn.lastErrorKind, isNull);
+    await vpn.syncStatus();
+    expect(vpn.lastErrorKind, isNull);
+  });
+
   test(
     'intentional disconnect during recovery has no failure result',
     () async {
