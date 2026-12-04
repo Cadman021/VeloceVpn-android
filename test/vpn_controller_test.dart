@@ -100,17 +100,17 @@ class _FakeBridge extends NativeVpnBridge {
 
   @override
   Future<NativeVpnState> state() async => NativeVpnState(
-        sessionId: sessionId,
-        configId: configId,
-        starting: starting,
-        running: running,
-        reconnecting: reconnecting,
-        stopping: stopping,
-        requestGeneration: startCalls + stopCalls,
-        lastError: '',
-        lastRejectedSessionId: '',
-        lastRejectedReason: '',
-      );
+    sessionId: sessionId,
+    configId: configId,
+    starting: starting,
+    running: running,
+    reconnecting: reconnecting,
+    stopping: stopping,
+    requestGeneration: startCalls + stopCalls,
+    lastError: '',
+    lastRejectedSessionId: '',
+    lastRejectedReason: '',
+  );
 
   @override
   Future<bool> status() async => running;
@@ -119,8 +119,7 @@ class _FakeBridge extends NativeVpnBridge {
   Future<bool> isNativeReconnecting() async => reconnecting;
 
   @override
-  Future<Map<String, int>> speed() async =>
-      {'downBps': 1000, 'upBps': 500};
+  Future<Map<String, int>> speed() async => {'downBps': 1000, 'upBps': 500};
 
   @override
   Future<String?> loadCustomServers() async => savedCustomServers;
@@ -199,27 +198,29 @@ void main() {
     expect(vpn.adblockFallbackUsed, isFalse);
   });
 
-  test('adblock server error does not fall back to the normal config',
-      () async {
-    final bridge = _FakeBridge();
-    final api = _FakeApi(
-      adblockError: const ApiHttpException(500, '/tehran-1.adblock.json'),
-    );
-    final vpn = VpnController(api: api, bridge: bridge);
-    addTearDown(vpn.dispose);
-    addTearDown(api.dispose);
+  test(
+    'adblock server error does not fall back to the normal config',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi(
+        adblockError: const ApiHttpException(500, '/tehran-1.adblock.json'),
+      );
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
 
-    vpn.adblockOn = true;
-    await vpn.selectLocation(meta);
-    final ok = await vpn.connect(SplitTunnelingController());
+      vpn.adblockOn = true;
+      await vpn.selectLocation(meta);
+      final ok = await vpn.connect(SplitTunnelingController());
 
-    expect(ok, isFalse);
-    expect(vpn.status, ConnStatus.disconnected);
-    expect(vpn.lastErrorKind, VpnErrorKind.adblockFailed);
-    expect(vpn.adblockFallbackUsed, isFalse);
-    expect(api.calls, 1);
-    expect(bridge.startCalls, 0);
-  });
+      expect(ok, isFalse);
+      expect(vpn.status, ConnStatus.disconnected);
+      expect(vpn.lastErrorKind, VpnErrorKind.adblockFailed);
+      expect(vpn.adblockFallbackUsed, isFalse);
+      expect(api.calls, 1);
+      expect(bridge.startCalls, 0);
+    },
+  );
 
   test('adblock timeout does not fall back to the normal config', () async {
     final bridge = _FakeBridge();
@@ -239,45 +240,50 @@ void main() {
     expect(bridge.startCalls, 0);
   });
 
-  test('adblock 404 still fails when the normal config is unavailable',
-      () async {
-    final bridge = _FakeBridge();
-    final api = _FakeApi(
-      adblockError: const ApiHttpException(404, '/tehran-1.adblock.json'),
-      normalError: Exception('normal_missing'),
-    );
-    final vpn = VpnController(api: api, bridge: bridge);
-    addTearDown(vpn.dispose);
-    addTearDown(api.dispose);
+  test(
+    'adblock 404 still fails when the normal config is unavailable',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi(
+        adblockError: const ApiHttpException(404, '/tehran-1.adblock.json'),
+        normalError: Exception('normal_missing'),
+      );
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
 
-    vpn.adblockOn = true;
-    await vpn.selectLocation(meta);
-    final ok = await vpn.connect(SplitTunnelingController());
+      vpn.adblockOn = true;
+      await vpn.selectLocation(meta);
+      final ok = await vpn.connect(SplitTunnelingController());
 
-    expect(ok, isFalse);
-    expect(vpn.lastErrorKind, VpnErrorKind.configFailed);
-    expect(vpn.adblockFallbackUsed, isFalse);
-    expect(api.calls, 2);
-    expect(bridge.startCalls, 0);
-  });
+      expect(ok, isFalse);
+      expect(vpn.lastErrorKind, VpnErrorKind.configFailed);
+      expect(vpn.adblockFallbackUsed, isFalse);
+      expect(api.calls, 2);
+      expect(bridge.startCalls, 0);
+    },
+  );
 
-  test('inclusive mode with no apps is rejected before starting Xray', () async {
-    final bridge = _FakeBridge();
-    final api = _FakeApi();
-    final vpn = VpnController(api: api, bridge: bridge);
-    addTearDown(vpn.dispose);
-    addTearDown(api.dispose);
+  test(
+    'inclusive mode with no apps is rejected before starting Xray',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
 
-    final split = SplitTunnelingController()
-      ..isEnabled = true
-      ..mode = 'inclusive';
-    await vpn.selectLocation(meta);
-    final ok = await vpn.connect(split);
+      final split = SplitTunnelingController()
+        ..isEnabled = true
+        ..mode = 'inclusive';
+      await vpn.selectLocation(meta);
+      final ok = await vpn.connect(split);
 
-    expect(ok, isFalse);
-    expect(vpn.lastErrorKind, VpnErrorKind.emptyInclusiveSelection);
-    expect(bridge.startCalls, 0);
-  });
+      expect(ok, isFalse);
+      expect(vpn.lastErrorKind, VpnErrorKind.emptyInclusiveSelection);
+      expect(bridge.startCalls, 0);
+    },
+  );
 
   test('permission denial maps to permissionDenied', () async {
     final bridge = _FakeBridge(startResult: false);
@@ -313,7 +319,8 @@ void main() {
   });
 
   test('custom server connects without the backend', () async {
-    const link = 'vless://11111111-2222-3333-4444-555555555555@example.com:443'
+    const link =
+        'vless://11111111-2222-3333-4444-555555555555@example.com:443'
         '?security=tls&type=ws&path=%2Fws#Home';
     final bridge = _FakeBridge();
     final api = _FakeApi();
@@ -333,7 +340,8 @@ void main() {
   });
 
   test('importing custom servers skips duplicates and bad links', () async {
-    const link = 'vless://11111111-2222-3333-4444-555555555555@example.com:443'
+    const link =
+        'vless://11111111-2222-3333-4444-555555555555@example.com:443'
         '?security=tls&type=tcp#Home';
     final bridge = _FakeBridge();
     final vpn = VpnController(api: _FakeApi(), bridge: bridge);
@@ -372,37 +380,42 @@ void main() {
     expect(vpn.connectedMeta?.id, next.id);
     expect(bridge.startCalls, 2);
   });
-  test('rapid connect requests are serialized and stale starts ignored',
-      () async {
-    final bridge = _FakeBridge();
-    final api = _FakeApi();
-    final vpn = VpnController(api: api, bridge: bridge);
-    addTearDown(vpn.dispose);
-    addTearDown(api.dispose);
+  test(
+    'rapid connect requests are serialized and stale starts ignored',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
 
-    await vpn.selectLocation(meta);
-    bridge.startGate = Completer<bool>();
-    final first = vpn.connect(SplitTunnelingController());
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(bridge.startCalls, 1);
+      await vpn.selectLocation(meta);
+      bridge.startGate = Completer<bool>();
+      final first = vpn.connect(SplitTunnelingController());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(bridge.startCalls, 1);
 
-    final second = vpn.connect(SplitTunnelingController());
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(bridge.cancelCalls, 1);
+      final second = vpn.connect(SplitTunnelingController());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(bridge.cancelCalls, 1);
 
-    final gate = bridge.startGate!;
-    bridge.startGate = null;
-    gate.complete(true);
+      final gate = bridge.startGate!;
+      bridge.startGate = null;
+      gate.complete(true);
 
-    expect(await first, isFalse);
-    expect(await second, isTrue);
-    expect(bridge.startCalls, 2);
-    expect(vpn.status, ConnStatus.connected);
-    expect(vpn.connectedMeta?.id, meta.id);
-    expect(vpn.activeSessionId, bridge.sessionId);
-    expect(bridge.stopCalls, 0,
-        reason: 'the stale start must not stop the new session');
-  });
+      expect(await first, isFalse);
+      expect(await second, isTrue);
+      expect(bridge.startCalls, 2);
+      expect(vpn.status, ConnStatus.connected);
+      expect(vpn.connectedMeta?.id, meta.id);
+      expect(vpn.activeSessionId, bridge.sessionId);
+      expect(
+        bridge.stopCalls,
+        0,
+        reason: 'the stale start must not stop the new session',
+      );
+    },
+  );
 
   test('rapid server switches keep only the newest target', () async {
     final bridge = _FakeBridge();
@@ -530,4 +543,34 @@ void main() {
     expect(vpn.connectedMeta?.id, isNot(meta.id));
     expect(vpn.activeSessionId, 'tile-session');
   });
+
+  test(
+    'syncStatus notifies when native changes server without changing status',
+    () async {
+      final bridge = _FakeBridge();
+      final api = _FakeApi();
+      final vpn = VpnController(api: api, bridge: bridge);
+      addTearDown(vpn.dispose);
+      addTearDown(api.dispose);
+
+      await vpn.selectLocation(meta);
+      await vpn.connect(SplitTunnelingController());
+      final previousTime = DateTime(2020);
+      vpn.connectedAt = previousTime;
+      var notifications = 0;
+      vpn.addListener(() => notifications++);
+      bridge
+        ..configId = 'tile-next'
+        ..sessionId = 'tile-next-session';
+
+      await vpn.syncStatus();
+
+      expect(vpn.status, ConnStatus.connected);
+      expect(vpn.connectedMeta?.id, 'tile-next');
+      expect(vpn.connectedAt, isNot(previousTime));
+      expect(notifications, 1);
+      await vpn.syncStatus();
+      expect(notifications, 1);
+    },
+  );
 }

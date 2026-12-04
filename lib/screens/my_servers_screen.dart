@@ -44,47 +44,49 @@ class _MyServersScreenState extends State<MyServersScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-              TextField(
-                controller: controller,
-                autofocus: true,
-                minLines: 3,
-                maxLines: 6,
-                onChanged: (_) => setDialogState(() {}),
-                style: TextStyle(color: colors.text, fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: t.t('addServerHint'),
-                  hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-                  filled: true,
-                  fillColor: colors.bgElevated2,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: colors.border),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 3,
+                  maxLines: 6,
+                  onChanged: (_) => setDialogState(() {}),
+                  style: TextStyle(color: colors.text, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: t.t('addServerHint'),
+                    hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
+                    filled: true,
+                    fillColor: colors.bgElevated2,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.border),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                t.t('addServerHelp'),
-                style: TextStyle(color: colors.textSecondary, fontSize: 11),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () async {
-                    final data = await Clipboard.getData(Clipboard.kTextPlain);
-                    final text = data?.text;
-                    if (text == null || text.isEmpty) return;
-                    controller.text = text;
-                    controller.selection = TextSelection.collapsed(
-                      offset: controller.text.length,
-                    );
-                    setDialogState(() {});
-                  },
-                  icon: const Icon(Icons.content_paste, size: 16),
-                  label: Text(t.t('pasteFromClipboard')),
+                const SizedBox(height: 8),
+                Text(
+                  t.t('addServerHelp'),
+                  style: TextStyle(color: colors.textSecondary, fontSize: 11),
                 ),
-              ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
+                      final text = data?.text;
+                      if (text == null || text.isEmpty) return;
+                      controller.text = text;
+                      controller.selection = TextSelection.collapsed(
+                        offset: controller.text.length,
+                      );
+                      setDialogState(() {});
+                    },
+                    icon: const Icon(Icons.content_paste, size: 16),
+                    label: Text(t.t('pasteFromClipboard')),
+                  ),
+                ),
               ],
             ),
           ),
@@ -188,11 +190,13 @@ class _MyServersScreenState extends State<MyServersScreen> {
     final colors = context.read<ThemeController>().colors;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(message, style: TextStyle(color: colors.text)),
-        backgroundColor: colors.bgElevated,
-        behavior: SnackBarBehavior.floating,
-      ));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, style: TextStyle(color: colors.text)),
+          backgroundColor: colors.bgElevated,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   Future<void> _test(CustomServer server) async {
@@ -210,21 +214,12 @@ class _MyServersScreenState extends State<MyServersScreen> {
 
   Future<void> _select(CustomServer server) async {
     final vpn = context.read<VpnController>();
-    final active = vpn.status == ConnStatus.connected ||
-        vpn.status == ConnStatus.connecting ||
-        vpn.status == ConnStatus.reconnecting ||
-        vpn.status == ConnStatus.switching;
     final meta = SelectedLocationMeta(
       id: server.id,
       country: 'Custom',
       city: server.name,
       countryCode: 'xx',
     );
-    if (!active) {
-      await vpn.selectLocation(meta);
-      if (mounted) Navigator.of(context).pop(true);
-      return;
-    }
     final split = context.read<SplitTunnelingController>();
     final ok = await vpn.switchLocation(meta, split);
     if (!mounted) return;
@@ -232,13 +227,17 @@ class _MyServersScreenState extends State<MyServersScreen> {
       Navigator.of(context).pop(true);
     } else {
       _showSnack(switch (vpn.lastErrorKind) {
-        VpnErrorKind.permissionDenied => context.read<I18n>().t('errPermissionDenied'),
-        VpnErrorKind.emptyInclusiveSelection =>
-          context.read<I18n>().t('errEmptyInclusive'),
+        VpnErrorKind.permissionDenied => context.read<I18n>().t(
+          'errPermissionDenied',
+        ),
+        VpnErrorKind.emptyInclusiveSelection => context.read<I18n>().t(
+          'errEmptyInclusive',
+        ),
         VpnErrorKind.startFailed => context.read<I18n>().t('errStartFailed'),
         VpnErrorKind.stopFailed => context.read<I18n>().t('errStopFailed'),
-        VpnErrorKind.adblockFailed =>
-          context.read<I18n>().t('errAdblockConfig'),
+        VpnErrorKind.adblockFailed => context.read<I18n>().t(
+          'errAdblockConfig',
+        ),
         _ => context.read<I18n>().t('errConfigFailed'),
       });
     }
@@ -262,8 +261,10 @@ class _MyServersScreenState extends State<MyServersScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(t.t('cancel'),
-                style: TextStyle(color: colors.textSecondary)),
+            child: Text(
+              t.t('cancel'),
+              style: TextStyle(color: colors.textSecondary),
+            ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: colors.danger),
@@ -327,14 +328,9 @@ class _MyServersScreenState extends State<MyServersScreen> {
                       : ListView.separated(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                           itemCount: servers.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
-                          itemBuilder: (context, index) => _buildTile(
-                            servers[index],
-                            vpn,
-                            colors,
-                            t,
-                          ),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) =>
+                              _buildTile(servers[index], vpn, colors, t),
                         ),
                 ),
               ],
@@ -385,7 +381,9 @@ class _MyServersScreenState extends State<MyServersScreen> {
     I18n t,
   ) {
     final selected = vpn.selectedMeta?.id == server.id;
-    final active = selected && vpn.status == ConnStatus.connected;
+    final active =
+        vpn.connectedMeta?.id == server.id &&
+        vpn.status == ConnStatus.connected;
     final ping = _pings[server.id];
     final testing = _testing.contains(server.id);
 
@@ -490,10 +488,10 @@ class _MyServersScreenState extends State<MyServersScreen> {
                             color: ping == null
                                 ? colors.textMuted
                                 : ping < 700
-                                    ? colors.success
-                                    : ping < 1000
-                                        ? colors.warning
-                                        : colors.danger,
+                                ? colors.success
+                                : ping < 1000
+                                ? colors.warning
+                                : colors.danger,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),

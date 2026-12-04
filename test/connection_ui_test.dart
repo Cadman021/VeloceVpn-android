@@ -1,0 +1,229 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:veloce_vpn/controllers/split_tunneling_controller.dart';
+import 'package:veloce_vpn/controllers/update_controller.dart';
+import 'package:veloce_vpn/controllers/vpn_controller.dart';
+import 'package:veloce_vpn/main.dart';
+import 'package:veloce_vpn/screens/home_screen.dart';
+import 'package:veloce_vpn/screens/locations_screen.dart';
+import 'package:veloce_vpn/screens/my_servers_screen.dart';
+import 'package:veloce_vpn/services/api_service.dart';
+import 'package:veloce_vpn/services/custom_server.dart';
+import 'package:veloce_vpn/services/models.dart';
+import 'package:veloce_vpn/theme/i18n.dart';
+import 'package:veloce_vpn/theme/theme_controller.dart';
+
+class _Api extends ApiService {
+  @override
+  Future<Map<String, dynamic>> fetchXrayConfig(
+    String configId, {
+    bool adblock = false,
+  }) async => {'outbounds': <dynamic>[]};
+}
+
+class _Bridge extends NativeVpnBridge {
+  String configId = '';
+  String sessionId = '';
+  bool running = false;
+  bool reconnecting = false;
+  int starts = 0;
+  int stops = 0;
+
+  @override
+  Future<NativeVpnState> state() async => NativeVpnState.fromMap({
+    'configId': configId,
+    'sessionId': sessionId,
+    'running': running,
+    'reconnecting': reconnecting,
+  });
+
+  @override
+  Future<bool> start({
+    required String sessionId,
+    required String configId,
+    required Map<String, dynamic> xrayConfig,
+    required int localSocksPort,
+    required bool splitEnabled,
+    required String splitMode,
+    required List<String> selectedApps,
+    required List<String> excludedIps,
+  }) async {
+    starts++;
+    this.configId = configId;
+    this.sessionId = sessionId;
+    running = true;
+    reconnecting = false;
+    return true;
+  }
+
+  @override
+  Future<void> stop({String? sessionId}) async {
+    stops++;
+    running = false;
+    reconnecting = false;
+  }
+
+  @override
+  Future<Map<String, int>> speed() async => {'downBps': 0, 'upBps': 0};
+}
+
+class _NoUpdates extends UpdateController {
+  @override
+  Future<void> check({bool force = false}) async {}
+}
+
+class _Vpn extends VpnController {
+  _Vpn({required super.api, required super.bridge});
+
+  Future<bool>? selection;
+
+  @override
+  Future<bool> switchLocation(
+    SelectedLocationMeta meta,
+    SplitTunnelingController split,
+  ) => selection = super.switchLocation(meta, split);
+}
+
+void main() {
+  late _Api api;
+  late _Bridge bridge;
+  late _Vpn vpn;
+  late _NoUpdates update;
+
+  const old = SelectedLocationMeta(
+    id: 'old',
+    country: 'France',
+    city: 'Paris',
+    countryCode: 'fr',
+  );
+  const next = SelectedLocationMeta(
+    id: 'next',
+    country: 'Germany',
+    city: 'Berlin',
+    countryCode: 'de',
+  );
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    api = _Api();
+    bridge = _Bridge();
+    vpn = _Vpn(api: api, bridge: bridge);
+    update = _NoUpdates();
+  });
+
+  tearDown(() {
+    vpn.dispose();
+    api.dispose();
+    update.dispose();
+  });
+
+  Future<void> show(WidgetTester tester, Widget page) async {
+    await tester.pumpWidget(
+      VeloceApp(
+        themeController: ThemeController(),
+        i18n: I18n(),
+        vpn: vpn,
+        split: SplitTunnelingController(),
+        update: update,
+        home: page,
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('locations switch the native tunnel while reconnecting', (
+    tester,
+  ) async {
+    await vpn.selectLocation(old);
+    bridge
+      ..configId = old.id
+      ..sessionId = 'old-session'
+      ..reconnecting = true;
+    await vpn.syncStatus();
+    vpn
+      ..isLocationsLoaded = true
+      ..cachedLocations = [
+        CountryGroup(
+          countryName: next.country,
+          countryCode: next.countryCode,
+          locations: [
+            CityLocation(
+              id: next.id,
+              city: next.city,
+              country: next.country,
+              countryCode: next.countryCode,
+            ),
+          ],
+        ),
+      ];
+
+    await show(tester, const LocationsScreen());
+    await tester.tap(find.text('Germany'));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Berlin'));
+      await vpn.selection;
+    });
+    await tester.pumpAndSettle();
+
+    expect(bridge.stops, 1);
+    expect(bridge.starts, 1);
+    expect(bridge.configId, next.id);
+    expect(vpn.connectedMeta?.id, next.id);
+    expect(vpn.status, ConnStatus.connected);
+  });
+
+  testWidgets('home shows the actual tunnel and labels the next selection', (
+    tester,
+  ) async {
+    await vpn.selectLocation(next);
+    bridge
+      ..configId = old.id
+      ..sessionId = 'old-session'
+      ..running = true;
+    vpn.recentLocations.add(old);
+
+    await show(tester, const HomeScreen());
+
+    expect(find.text('France - Paris'), findsOneWidget);
+    expect(find.text('Next connection: Germany - Berlin'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('custom server active badge follows connectedMeta', (
+    tester,
+  ) async {
+    final active = CustomServer.fromLink(
+      'trojan://test-password@active.example:443?security=tls#Active',
+    );
+    final selected = CustomServer.fromLink(
+      'trojan://test-password@next.example:443?security=tls#Next',
+    );
+    vpn.customServers.addAll([active, selected]);
+    await vpn.selectCustomServer(selected);
+    bridge
+      ..configId = active.id
+      ..sessionId = 'active-session'
+      ..running = true;
+    await vpn.syncStatus();
+
+    await show(tester, const MyServersScreen());
+
+    final activeRow = find
+        .ancestor(of: find.text('Active'), matching: find.byType(InkWell))
+        .last;
+    final nextRow = find
+        .ancestor(of: find.text('Next'), matching: find.byType(InkWell))
+        .last;
+    expect(
+      find.descendant(of: activeRow, matching: find.text('ACTIVE')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: nextRow, matching: find.text('ACTIVE')),
+      findsNothing,
+    );
+  });
+}

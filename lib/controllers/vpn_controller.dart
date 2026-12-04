@@ -26,19 +26,17 @@ class NativeVpnState {
   });
 
   factory NativeVpnState.fromMap(Map<String, dynamic> map) => NativeVpnState(
-        sessionId: map['sessionId'] as String? ?? '',
-        configId: map['configId'] as String? ?? '',
-        starting: map['starting'] as bool? ?? false,
-        running: map['running'] as bool? ?? false,
-        reconnecting: map['reconnecting'] as bool? ?? false,
-        stopping: map['stopping'] as bool? ?? false,
-        requestGeneration:
-            (map['requestGeneration'] as num?)?.toInt() ?? 0,
-        lastError: map['lastError'] as String? ?? '',
-        lastRejectedSessionId:
-            map['lastRejectedSessionId'] as String? ?? '',
-        lastRejectedReason: map['lastRejectedReason'] as String? ?? '',
-      );
+    sessionId: map['sessionId'] as String? ?? '',
+    configId: map['configId'] as String? ?? '',
+    starting: map['starting'] as bool? ?? false,
+    running: map['running'] as bool? ?? false,
+    reconnecting: map['reconnecting'] as bool? ?? false,
+    stopping: map['stopping'] as bool? ?? false,
+    requestGeneration: (map['requestGeneration'] as num?)?.toInt() ?? 0,
+    lastError: map['lastError'] as String? ?? '',
+    lastRejectedSessionId: map['lastRejectedSessionId'] as String? ?? '',
+    lastRejectedReason: map['lastRejectedReason'] as String? ?? '',
+  );
 
   final String sessionId;
   final String configId;
@@ -51,8 +49,7 @@ class NativeVpnState {
   final String lastRejectedSessionId;
   final String lastRejectedReason;
 
-  bool get isIdle =>
-      !starting && !running && !reconnecting && !stopping;
+  bool get isIdle => !starting && !running && !reconnecting && !stopping;
 }
 
 class NativeVpnBridge {
@@ -100,7 +97,9 @@ class NativeVpnBridge {
   Future<bool> isNativeReconnecting() async => (await state()).reconnecting;
 
   Future<Map<String, dynamic>> diagnostics() async {
-    final result = await _channel.invokeMapMethod<String, dynamic>('diagnostics');
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'diagnostics',
+    );
     return result ?? const {};
   }
 
@@ -153,8 +152,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     ApiService? api,
     NativeVpnBridge? bridge,
     this.nativeStopTimeout = const Duration(seconds: 6),
-  })  : api = api ?? ApiService(),
-        bridge = bridge ?? NativeVpnBridge();
+  }) : api = api ?? ApiService(),
+       bridge = bridge ?? NativeVpnBridge();
 
   final NativeVpnBridge bridge;
   final ApiService api;
@@ -167,6 +166,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   /// فرق داشته باشد (مثلاً کاربر سرور جدید را انتخاب کرده ولی هنوز reconnect
   /// انجام نشده است).
   SelectedLocationMeta? connectedMeta;
+
+  bool get hasActiveConnection => status != ConnStatus.disconnected;
 
   bool adblockOn = false;
   DateTime? connectedAt;
@@ -272,7 +273,10 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _startStatusTimer() {
     _statusTimer?.cancel();
-    _statusTimer = Timer.periodic(const Duration(seconds: 2), (_) => syncStatus());
+    _statusTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => syncStatus(),
+    );
   }
 
   @override
@@ -462,10 +466,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   ) {
     // Captured now, not when the queued operation starts: if an earlier
     // attempt fails while this request waits, this one must still try.
-    final wasActive = status == ConnStatus.connected ||
-        status == ConnStatus.connecting ||
-        status == ConnStatus.reconnecting ||
-        status == ConnStatus.switching;
+    final wasActive = hasActiveConnection;
     return _enqueue(
       cancelled: false,
       operation: (epoch) async {
@@ -489,7 +490,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       cancelled: false,
       operation: (epoch) async {
         if (!_isCurrent(epoch) || selectedMeta == null) return false;
-        final wasActive = status == ConnStatus.connected ||
+        final wasActive =
+            status == ConnStatus.connected ||
             status == ConnStatus.connecting ||
             status == ConnStatus.reconnecting ||
             status == ConnStatus.switching;
@@ -598,10 +600,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         xrayConfig = custom.buildConfig();
       } else {
         try {
-          xrayConfig = await api.fetchXrayConfig(
-            target.id,
-            adblock: adblockOn,
-          );
+          xrayConfig = await api.fetchXrayConfig(target.id, adblock: adblockOn);
         } on ApiHttpException catch (e) {
           debugPrint('[Connect] config download failed: $e');
           if (!_isCurrent(epoch)) return false;
@@ -673,7 +672,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     } on PlatformException catch (e) {
       debugPrint('[Connect] native error ${e.code}: ${e.message}');
       if (!_isCurrent(epoch)) return false;
-      final startFailure = e.code == 'vpn_start_failed' ||
+      final startFailure =
+          e.code == 'vpn_start_failed' ||
           e.code == 'vpn_start_superseded' ||
           e.code == 'vpn_start_timeout';
       _fail(
@@ -718,10 +718,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> disconnect({bool waitForNative = false}) async {
     await _enqueue<bool>(
       cancelled: false,
-      operation: (epoch) => _disconnectInternal(
-        epoch,
-        waitForNative: waitForNative,
-      ),
+      operation: (epoch) =>
+          _disconnectInternal(epoch, waitForNative: waitForNative),
     );
   }
 
@@ -731,7 +729,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   }) async {
     if (!_isCurrent(epoch)) return false;
     final sessionId = _activeSessionId;
-    final alreadyIdle = sessionId == null &&
+    final alreadyIdle =
+        sessionId == null &&
         status != ConnStatus.connected &&
         status != ConnStatus.reconnecting &&
         status != ConnStatus.switching;
@@ -752,10 +751,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   /// Sends a stop targeted at the session that owns the tunnel. Returns false
   /// for a native error, a stale-session rejection, or a stop that did not
   /// finish within [nativeStopTimeout].
-  Future<bool> _stopNative(
-    int epoch, {
-    required bool waitForNative,
-  }) async {
+  Future<bool> _stopNative(int epoch, {required bool waitForNative}) async {
     final sessionId = _activeSessionId;
     _lastStopError = null;
     try {
@@ -803,7 +799,8 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _setDisconnected() {
     _activeSessionId = null;
-    final changed = status != ConnStatus.disconnected ||
+    final changed =
+        status != ConnStatus.disconnected ||
         connectedMeta != null ||
         connectedAt != null ||
         lastErrorKind != null;
@@ -842,22 +839,23 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (_disposed || _operationInFlight) return;
 
-    if (state.running) {
+    if (state.running || state.reconnecting) {
+      final previousSession = _activeSessionId;
+      final previousConfig = connectedMeta?.id;
       _activeSessionId = state.sessionId.isEmpty ? null : state.sessionId;
       connectedMeta = _metaForConfigId(state.configId);
+      final sessionChanged =
+          previousSession != _activeSessionId ||
+          previousConfig != connectedMeta?.id;
+      if (sessionChanged) connectedAt = null;
       connectedAt ??= DateTime.now();
-      if (status != ConnStatus.connected) {
-        _setStatus(ConnStatus.connected);
-      }
-      return;
-    }
-
-    if (state.reconnecting) {
-      _activeSessionId = state.sessionId.isEmpty ? null : state.sessionId;
-      connectedMeta = _metaForConfigId(state.configId);
-      connectedAt ??= DateTime.now();
-      if (status != ConnStatus.reconnecting) {
-        _setStatus(ConnStatus.reconnecting);
+      final next = state.running
+          ? ConnStatus.connected
+          : ConnStatus.reconnecting;
+      if (status != next) {
+        _setStatus(next);
+      } else if (sessionChanged) {
+        notifyListeners();
       }
       return;
     }
@@ -936,8 +934,9 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     try {
-      final ms =
-          await bridge.testPing(xrayConfig).timeout(const Duration(seconds: 20));
+      final ms = await bridge
+          .testPing(xrayConfig)
+          .timeout(const Duration(seconds: 20));
       if (ms == null) {
         debugPrint(
           '[Ping] testPing returned null for $configId (see logcat VelocePing for reason)',
@@ -965,8 +964,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
-  CustomServer? get selectedCustomServer =>
-      customServerById(selectedMeta?.id);
+  CustomServer? get selectedCustomServer => customServerById(selectedMeta?.id);
 
   CustomServer? get connectedCustomServer =>
       customServerById(connectedMeta?.id);
@@ -1027,18 +1025,19 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> selectCustomServer(CustomServer server) => selectLocation(
-        SelectedLocationMeta(
-          id: server.id,
-          country: 'Custom',
-          city: server.name,
-          countryCode: 'xx',
-        ),
-      );
+    SelectedLocationMeta(
+      id: server.id,
+      country: 'Custom',
+      city: server.name,
+      countryCode: 'xx',
+    ),
+  );
 
   Future<void> removeCustomServer(CustomServer server) async {
     final wasSelected = selectedMeta?.id == server.id;
     final wasConnected = connectedMeta?.id == server.id;
-    final active = status == ConnStatus.connected ||
+    final active =
+        status == ConnStatus.connected ||
         status == ConnStatus.connecting ||
         status == ConnStatus.reconnecting ||
         status == ConnStatus.switching;

@@ -24,6 +24,7 @@ const Map<String, Map<String, String>> _strings = {
     'connected': 'Connected',
     'reconnecting': 'Reconnecting...',
     'switching': 'Switching...',
+    'nextConnection': 'Next connection',
     'adblock': 'AdBlock',
     'adblockDesc': 'Block annoying ads and trackers',
     'splitTunneling': 'Split Tunneling',
@@ -52,7 +53,8 @@ const Map<String, Map<String, String>> _strings = {
     'pingAll': 'Ping All',
     'timeout': 'Timeout',
     'errConfigFailed': 'Could not download the server configuration. Check your connection and try again.',
-    'errPermissionDenied': 'VPN permission was not granted. Allow it to connect.',
+    'errPermissionDenied':
+        'VPN permission was not granted. Allow it to connect.',
     'errStartFailed': 'Could not start the VPN.',
     'errStopFailed': 'Could not stop the VPN. It may still be connected.',
     'errUnknown': 'Something went wrong while connecting. Please try again.',
@@ -93,23 +95,23 @@ const Map<String, Map<String, String>> _strings = {
         'No custom servers yet. Add a share link or import a subscription.',
     'addServer': 'Add server',
     'addServerHint': 'Paste a share link or subscription URL',
-    'addServerHelp':
-        'Supported: vless://, vmess://, trojan://, ss:// — or an http(s) subscription link.',
+    'addServerHelp': 'Supported: vless://, vmess://, trojan://, ss:// — or an http(s) subscription link.',
     'importSubscription': 'Import subscription',
     'cancel': 'Cancel',
     'add': 'Add',
     'delete': 'Delete',
     'deleteServerTitle': 'Delete this server?',
-    'deleteServerMessage': 'The saved credentials for this server will be removed.',
+    'deleteServerMessage':
+        'The saved credentials for this server will be removed.',
     'serverAdded': 'Server added.',
     'serversAdded': 'servers added.',
     'serverDuplicate': 'This server is already in the list.',
-    'serverImportFailed': 'Could not add the server. Check the link and try again.',
+    'serverImportFailed':
+        'Could not add the server. Check the link and try again.',
     'invalidServerLink':
         'Invalid link. Use a VLESS, VMess, Trojan or Shadowsocks share link.',
     'unsupportedServer': 'This protocol, transport or cipher is not supported.',
-    'subscriptionFailed':
-        'Could not download the subscription. Check the URL and your connection.',
+    'subscriptionFailed': 'Could not download the subscription. Check the URL and your connection.',
     'noServersFound': 'No supported servers were found in the subscription.',
     'pasteFromClipboard': 'Paste',
     'pingServer': 'Test latency',
@@ -131,14 +133,12 @@ const Map<String, Map<String, String>> _strings = {
     'adblockUnavailable':
         'Ad-block is not available for this server; connected without it.',
     'dismiss': 'Dismiss',
-    'errAdblockConfig':
-        'Could not download the AdBlock configuration. To avoid connecting without ad filtering, the connection was not started. Retry, or turn off AdBlock and try again.',
+    'errAdblockConfig': 'Could not download the AdBlock configuration. To avoid connecting without ad filtering, the connection was not started. Retry, or turn off AdBlock and try again.',
     'retry': 'Retry',
     'staleData': 'Showing the offline server list. Retry to refresh.',
     'reconnectToApply': 'Reconnect to apply changes.',
     'reconnect': 'Reconnect',
-    'errEmptyInclusive':
-        'Select at least one app for inclusive mode, or turn off split tunneling.',
+    'errEmptyInclusive': 'Select at least one app for inclusive mode, or turn off split tunneling.',
   },
   'fa': {
     'appTitle': 'Veloce VPN',
@@ -147,6 +147,7 @@ const Map<String, Map<String, String>> _strings = {
     'connected': 'متصل',
     'reconnecting': 'در حال اتصال مجدد...',
     'switching': 'در حال سوییچ...',
+    'nextConnection': 'اتصال بعدی',
     'adblock': 'مسدودساز تبلیغات',
     'adblockDesc': 'مسدودسازی تبلیغات و ردیاب‌ها',
     'splitTunneling': 'تونل‌بندی برنامه‌ها',
@@ -174,9 +175,9 @@ const Map<String, Map<String, String>> _strings = {
     'noRecents': 'تاریخچه اتصالی وجود ندارد.',
     'pingAll': 'تست پینگ همه',
     'timeout': 'ناموفق',
-    'errConfigFailed':
-        'دریافت تنظیمات سرور انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.',
-    'errPermissionDenied': 'مجوز VPN داده نشد. برای اتصال، اجازه دسترسی را بدهید.',
+    'errConfigFailed': 'دریافت تنظیمات سرور انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.',
+    'errPermissionDenied':
+        'مجوز VPN داده نشد. برای اتصال، اجازه دسترسی را بدهید.',
     'errStartFailed': 'راه‌اندازی VPN انجام نشد.',
     'errStopFailed': 'توقف VPN انجام نشد؛ ممکن است همچنان متصل باشد.',
     'errUnknown': 'هنگام اتصال خطایی رخ داد. دوباره تلاش کنید.',
@@ -184,8 +185,7 @@ const Map<String, Map<String, String>> _strings = {
     'upload': 'ارسال',
     'loadError': 'خطا در دریافت لوکیشن‌ها.\nاتصال اینترنت را بررسی کنید.',
     'ipExclusionsTitle': 'استثنائات IP و دامنه',
-    'ipExclusionsDesc':
-        'آدرس‌های IP یا دامنه‌هایی که می‌خواهید از تونل VPN عبور نکنند را وارد کنید.',
+    'ipExclusionsDesc': 'آدرس‌های IP یا دامنه‌هایی که می‌خواهید از تونل VPN عبور نکنند را وارد کنید.',
     'ipHint': 'مثلاً 192.168.1.1 یا example.com',
     'invalidIp': 'یک آدرس IPv4/IPv6، محدوده یا دامنه معتبر وارد کنید.',
     'import': 'ورود فایل',
@@ -213,12 +213,10 @@ const Map<String, Map<String, String>> _strings = {
     'myServers': 'سرورهای من',
     'myServersDesc': 'لینک‌های شخصی VLESS، VMess، Trojan یا Shadowsocks',
     'customServer': 'سرور شخصی',
-    'noCustomServers':
-        'هنوز سرور شخصی اضافه نکرده‌اید. یک لینک اشتراک اضافه کنید یا ساب‌سکریپشن وارد کنید.',
+    'noCustomServers': 'هنوز سرور شخصی اضافه نکرده‌اید. یک لینک اشتراک اضافه کنید یا ساب‌سکریپشن وارد کنید.',
     'addServer': 'افزودن سرور',
     'addServerHint': 'لینک اشتراک یا آدرس ساب‌سکریپشن را بچسبانید',
-    'addServerHelp':
-        'پشتیبانی از vless://، vmess://، trojan://، ss:// یا لینک http(s) ساب‌سکریپشن.',
+    'addServerHelp': 'پشتیبانی از vless://، vmess://، trojan://، ss:// یا لینک http(s) ساب‌سکریپشن.',
     'importSubscription': 'وارد کردن ساب‌سکریپشن',
     'cancel': 'انصراف',
     'add': 'افزودن',
@@ -228,9 +226,9 @@ const Map<String, Map<String, String>> _strings = {
     'serverAdded': 'سرور اضافه شد.',
     'serversAdded': 'سرور اضافه شد.',
     'serverDuplicate': 'این سرور از قبل در فهرست است.',
-    'serverImportFailed': 'افزودن سرور ممکن نشد. لینک را بررسی و دوباره تلاش کنید.',
-    'invalidServerLink':
-        'لینک نامعتبر است. از لینک VLESS، VMess، Trojan یا Shadowsocks استفاده کنید.',
+    'serverImportFailed':
+        'افزودن سرور ممکن نشد. لینک را بررسی و دوباره تلاش کنید.',
+    'invalidServerLink': 'لینک نامعتبر است. از لینک VLESS، VMess، Trojan یا Shadowsocks استفاده کنید.',
     'unsupportedServer': 'این پروتکل، ترنسپورت یا رمزنگاری پشتیبانی نمی‌شود.',
     'subscriptionFailed':
         'دریافت ساب‌سکریپشن ممکن نشد. آدرس و اتصال خود را بررسی کنید.',
@@ -254,14 +252,12 @@ const Map<String, Map<String, String>> _strings = {
     'adblockUnavailable':
         'مسدودساز تبلیغات برای این سرور در دسترس نیست؛ بدون آن متصل شدید.',
     'dismiss': 'بستن',
-    'errAdblockConfig':
-        'دریافت کانفیگ AdBlock ممکن نشد. برای جلوگیری از اتصال بدون فیلتر تبلیغات، اتصال برقرار نشد. دوباره تلاش کنید یا AdBlock را خاموش کنید.',
+    'errAdblockConfig': 'دریافت کانفیگ AdBlock ممکن نشد. برای جلوگیری از اتصال بدون فیلتر تبلیغات، اتصال برقرار نشد. دوباره تلاش کنید یا AdBlock را خاموش کنید.',
     'retry': 'تلاش دوباره',
     'staleData': 'لیست آفلاین سرورها نمایش داده می‌شود. برای به‌روزرسانی دوباره تلاش کنید.',
     'reconnectToApply': 'برای اعمال تغییرات دوباره وصل شوید.',
     'reconnect': 'اتصال دوباره',
-    'errEmptyInclusive':
-        'برای حالت «فقط از VPN» حداقل یک برنامه انتخاب کنید یا تونل‌بندی برنامه‌ها را خاموش کنید.',
+    'errEmptyInclusive': 'برای حالت «فقط از VPN» حداقل یک برنامه انتخاب کنید یا تونل‌بندی برنامه‌ها را خاموش کنید.',
   },
   'fr': {
     'appTitle': 'Veloce VPN',
@@ -270,6 +266,7 @@ const Map<String, Map<String, String>> _strings = {
     'connected': 'Connecté',
     'reconnecting': 'Reconnexion...',
     'switching': 'Changement...',
+    'nextConnection': 'Prochaine connexion',
     'adblock': 'AdBlock',
     'adblockDesc': 'Bloquer les publicités et traqueurs',
     'splitTunneling': 'Split Tunneling',
@@ -303,7 +300,8 @@ const Map<String, Map<String, String>> _strings = {
     'ipExclusionsTitle': 'Exclusions IP et nom d\'hôte',
     'ipExclusionsDesc': 'Exclure des IP, plages ou noms d\'hôte du tunnel VPN.',
     'ipHint': 'ex: 192.168.1.1 ou exemple.com',
-    'invalidIp': 'Saisissez une adresse IPv4/IPv6, une plage ou un domaine valide.',
+    'invalidIp':
+        'Saisissez une adresse IPv4/IPv6, une plage ou un domaine valide.',
     'import': 'Importer',
     'deleteAll': 'Tout supprimer',
     'noExcludedIps': 'Aucune IP ou domaine exclu',
@@ -321,7 +319,8 @@ const Map<String, Map<String, String>> _strings = {
     'updateAvailableShort': 'disponible',
     'updateNow': 'Mettre à jour',
     'later': 'Plus tard',
-    'updateCheckFailed': 'Impossible de vérifier les mises à jour. Réessayez plus tard.',
+    'updateCheckFailed':
+        'Impossible de vérifier les mises à jour. Réessayez plus tard.',
     'diagnostics': 'Diagnostic',
     'diagnosticsHint': 'Détails de connexion expurgés pour le support',
     'copy': 'Copier',
@@ -329,12 +328,10 @@ const Map<String, Map<String, String>> _strings = {
     'myServers': 'Mes serveurs',
     'myServersDesc': 'Vos propres liens VLESS, VMess, Trojan ou Shadowsocks',
     'customServer': 'Serveur personnalisé',
-    'noCustomServers':
-        'Aucun serveur personnalisé. Ajoutez un lien de partage ou importez un abonnement.',
+    'noCustomServers': 'Aucun serveur personnalisé. Ajoutez un lien de partage ou importez un abonnement.',
     'addServer': 'Ajouter un serveur',
     'addServerHint': 'Collez un lien de partage ou une URL d’abonnement',
-    'addServerHelp':
-        'Pris en charge : vless://, vmess://, trojan://, ss:// — ou un lien d’abonnement http(s).',
+    'addServerHelp': 'Pris en charge : vless://, vmess://, trojan://, ss:// — ou un lien d’abonnement http(s).',
     'importSubscription': 'Importer un abonnement',
     'cancel': 'Annuler',
     'add': 'Ajouter',
@@ -351,8 +348,7 @@ const Map<String, Map<String, String>> _strings = {
         'Lien invalide. Utilisez un lien VLESS, VMess, Trojan ou Shadowsocks.',
     'unsupportedServer':
         'Ce protocole, transport ou chiffrement n’est pas pris en charge.',
-    'subscriptionFailed':
-        'Impossible de télécharger l’abonnement. Vérifiez l’URL et votre connexion.',
+    'subscriptionFailed': 'Impossible de télécharger l’abonnement. Vérifiez l’URL et votre connexion.',
     'noServersFound': 'Aucun serveur compatible trouvé dans l’abonnement.',
     'pasteFromClipboard': 'Coller',
     'pingServer': 'Tester la latence',
@@ -361,7 +357,8 @@ const Map<String, Map<String, String>> _strings = {
     'autoConnectOnLaunchDesc':
         'Se reconnecter au dernier serveur utilisé à l’ouverture.',
     'autoConnectOnBoot': 'Se connecter après redémarrage',
-    'autoConnectOnBootDesc': 'Restaurer le VPN après le redémarrage de l’appareil.',
+    'autoConnectOnBootDesc':
+        'Restaurer le VPN après le redémarrage de l’appareil.',
     'customServerMissing':
         'Ce serveur n’est plus enregistré. Choisissez un autre emplacement.',
     'protocol': 'Protocole',
@@ -371,23 +368,19 @@ const Map<String, Map<String, String>> _strings = {
     'disabled': 'Désactivé',
     'connect': 'Connecter',
     'disconnect': 'Déconnecter',
-    'adblockUnavailable':
-        'Le blocage de publicités n’est pas disponible pour ce serveur ; connexion sans celui-ci.',
+    'adblockUnavailable': 'Le blocage de publicités n’est pas disponible pour ce serveur ; connexion sans celui-ci.',
     'dismiss': 'Fermer',
-    'errAdblockConfig':
-        'Impossible de télécharger la configuration AdBlock. La connexion n’a pas été établie pour éviter de naviguer sans blocage des publicités. Réessayez ou désactivez AdBlock.',
+    'errAdblockConfig': 'Impossible de télécharger la configuration AdBlock. La connexion n’a pas été établie pour éviter de naviguer sans blocage des publicités. Réessayez ou désactivez AdBlock.',
     'retry': 'Réessayer',
     'staleData': 'Liste hors ligne. Réessayez pour actualiser.',
     'reconnectToApply': 'Reconnectez-vous pour appliquer les modifications.',
     'reconnect': 'Reconnecter',
-    'errEmptyInclusive':
-        'Sélectionnez au moins une application pour le mode inclusif, ou désactivez le split tunneling.',
-    'errConfigFailed':
-        'Impossible de télécharger la configuration du serveur. Vérifiez votre connexion.',
-    'errPermissionDenied':
-        'L’autorisation VPN n’a pas été accordée. Autorisez-la pour vous connecter.',
+    'errEmptyInclusive': 'Sélectionnez au moins une application pour le mode inclusif, ou désactivez le split tunneling.',
+    'errConfigFailed': 'Impossible de télécharger la configuration du serveur. Vérifiez votre connexion.',
+    'errPermissionDenied': 'L’autorisation VPN n’a pas été accordée. Autorisez-la pour vous connecter.',
     'errStartFailed': 'Impossible de démarrer le VPN.',
-    'errStopFailed': 'Impossible d’arrêter le VPN. Il peut être encore connecté.',
+    'errStopFailed':
+        'Impossible d’arrêter le VPN. Il peut être encore connecté.',
     'errUnknown': 'Une erreur est survenue pendant la connexion. Réessayez.',
   },
   'zh': {
@@ -397,6 +390,7 @@ const Map<String, Map<String, String>> _strings = {
     'connected': '已连接',
     'reconnecting': '重新连接中...',
     'switching': '切换中...',
+    'nextConnection': '下次连接',
     'adblock': '广告拦截',
     'adblockDesc': '拦截烦人的广告和跟踪器',
     'splitTunneling': '应用分流',
@@ -459,8 +453,7 @@ const Map<String, Map<String, String>> _strings = {
     'noCustomServers': '还没有自定义服务器。添加分享链接或导入订阅。',
     'addServer': '添加服务器',
     'addServerHint': '粘贴分享链接或订阅地址',
-    'addServerHelp':
-        '支持：vless://、vmess://、trojan://、ss://，或 http(s) 订阅链接。',
+    'addServerHelp': '支持：vless://、vmess://、trojan://、ss://，或 http(s) 订阅链接。',
     'importSubscription': '导入订阅',
     'cancel': '取消',
     'add': '添加',
@@ -471,8 +464,7 @@ const Map<String, Map<String, String>> _strings = {
     'serversAdded': '个服务器已添加。',
     'serverDuplicate': '此服务器已在列表中。',
     'serverImportFailed': '无法添加服务器。请检查链接后重试。',
-    'invalidServerLink':
-        '链接无效。请使用 VLESS、VMess、Trojan 或 Shadowsocks 分享链接。',
+    'invalidServerLink': '链接无效。请使用 VLESS、VMess、Trojan 或 Shadowsocks 分享链接。',
     'unsupportedServer': '不支持此协议、传输方式或加密方式。',
     'subscriptionFailed': '无法下载订阅。请检查地址和网络连接。',
     'noServersFound': '订阅中未找到受支持的服务器。',
@@ -512,6 +504,7 @@ const Map<String, Map<String, String>> _strings = {
     'connected': 'Подключено',
     'reconnecting': 'Переподключение...',
     'switching': 'Переключение...',
+    'nextConnection': 'Следующее подключение',
     'adblock': 'Блокировка рекламы',
     'adblockDesc': 'Блокировка рекламы и трекеров',
     'splitTunneling': 'Раздельное туннелирование',
@@ -575,8 +568,7 @@ const Map<String, Map<String, String>> _strings = {
         'Своих серверов пока нет. Добавьте ссылку или импортируйте подписку.',
     'addServer': 'Добавить сервер',
     'addServerHint': 'Вставьте ссылку или адрес подписки',
-    'addServerHelp':
-        'Поддерживаются vless://, vmess://, trojan://, ss:// или ссылка на подписку http(s).',
+    'addServerHelp': 'Поддерживаются vless://, vmess://, trojan://, ss:// или ссылка на подписку http(s).',
     'importSubscription': 'Импорт подписки',
     'cancel': 'Отмена',
     'add': 'Добавить',
@@ -588,8 +580,7 @@ const Map<String, Map<String, String>> _strings = {
     'serverDuplicate': 'Этот сервер уже есть в списке.',
     'serverImportFailed':
         'Не удалось добавить сервер. Проверьте ссылку и повторите попытку.',
-    'invalidServerLink':
-        'Неверная ссылка. Используйте ссылку VLESS, VMess, Trojan или Shadowsocks.',
+    'invalidServerLink': 'Неверная ссылка. Используйте ссылку VLESS, VMess, Trojan или Shadowsocks.',
     'unsupportedServer': 'Этот протокол, транспорт или шифр не поддерживается.',
     'subscriptionFailed':
         'Не удалось загрузить подписку. Проверьте адрес и подключение.',
@@ -601,7 +592,8 @@ const Map<String, Map<String, String>> _strings = {
     'autoConnectOnLaunchDesc':
         'Переподключаться к последнему серверу при открытии приложения.',
     'autoConnectOnBoot': 'Подключаться после перезагрузки',
-    'autoConnectOnBootDesc': 'Восстанавливать VPN после перезагрузки устройства.',
+    'autoConnectOnBootDesc':
+        'Восстанавливать VPN после перезагрузки устройства.',
     'customServerMissing':
         'Этот сервер больше не сохранён. Выберите другое расположение.',
     'protocol': 'Протокол',
@@ -611,23 +603,21 @@ const Map<String, Map<String, String>> _strings = {
     'disabled': 'Отключено',
     'connect': 'Подключить',
     'disconnect': 'Отключить',
-    'adblockUnavailable':
-        'Блокировка рекламы недоступна для этого сервера; подключение выполнено без неё.',
+    'adblockUnavailable': 'Блокировка рекламы недоступна для этого сервера; подключение выполнено без неё.',
     'dismiss': 'Закрыть',
-    'errAdblockConfig':
-        'Не удалось загрузить конфигурацию AdBlock. Подключение не было установлено, чтобы не подключаться без блокировки рекламы. Повторите попытку или отключите AdBlock.',
+    'errAdblockConfig': 'Не удалось загрузить конфигурацию AdBlock. Подключение не было установлено, чтобы не подключаться без блокировки рекламы. Повторите попытку или отключите AdBlock.',
     'retry': 'Повторить',
     'staleData': 'Показан офлайн-список серверов. Повторите попытку.',
     'reconnectToApply': 'Переподключитесь, чтобы применить изменения.',
     'reconnect': 'Переподключить',
-    'errEmptyInclusive':
-        'Выберите хотя бы одно приложение для режима «только через VPN» или отключите раздельное туннелирование.',
+    'errEmptyInclusive': 'Выберите хотя бы одно приложение для режима «только через VPN» или отключите раздельное туннелирование.',
     'errConfigFailed':
         'Не удалось загрузить конфигурацию сервера. Проверьте соединение.',
     'errPermissionDenied':
         'Разрешение VPN не выдано. Разрешите его для подключения.',
     'errStartFailed': 'Не удалось запустить VPN.',
-    'errStopFailed': 'Не удалось остановить VPN. Он может оставаться подключённым.',
+    'errStopFailed':
+        'Не удалось остановить VPN. Он может оставаться подключённым.',
     'errUnknown': 'Ошибка при подключении. Повторите попытку.',
   },
 };

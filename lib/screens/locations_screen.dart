@@ -94,18 +94,9 @@ class _LocationsScreenState extends State<LocationsScreen> {
       countryCode: loc.countryCode,
     );
 
-    final wasActive = vpn.status == ConnStatus.connected ||
-        vpn.status == ConnStatus.connecting ||
-        vpn.status == ConnStatus.switching;
-
-    if (!wasActive) {
-      await vpn.selectLocation(meta);
-      if (mounted) Navigator.of(context).pop(true);
-      return;
-    }
-
     // The selected server and the server actually carrying the tunnel must
-    // not diverge. Switch immediately and keep this screen open if it fails.
+    // not diverge, including while native is reconnecting. The controller
+    // handles selection without starting a tunnel when disconnected.
     final split = context.read<SplitTunnelingController>();
     final ok = await vpn.switchLocation(meta, split);
     if (!mounted) return;
@@ -132,11 +123,13 @@ class _LocationsScreenState extends State<LocationsScreen> {
     vpn.clearError();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(message, style: TextStyle(color: colors.text)),
-        backgroundColor: colors.bgElevated,
-        behavior: SnackBarBehavior.floating,
-      ));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, style: TextStyle(color: colors.text)),
+          backgroundColor: colors.bgElevated,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _selectOptimal() {
@@ -149,14 +142,13 @@ class _LocationsScreenState extends State<LocationsScreen> {
     final colors = context.read<ThemeController>().colors;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(
-          t.t('pingFirst'),
-          style: TextStyle(color: colors.text),
+      ..showSnackBar(
+        SnackBar(
+          content: Text(t.t('pingFirst'), style: TextStyle(color: colors.text)),
+          backgroundColor: colors.bgElevated,
+          behavior: SnackBarBehavior.floating,
         ),
-        backgroundColor: colors.bgElevated,
-        behavior: SnackBarBehavior.floating,
-      ));
+      );
   }
 
   Color _getPingColor(int ping, AppColors colors) {
@@ -173,8 +165,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
         .map((c) {
           final nameMatch = c.countryName.toLowerCase().contains(q);
           final locs = c.locations
-              .where((l) =>
-                  nameMatch || l.city.toLowerCase().contains(q))
+              .where((l) => nameMatch || l.city.toLowerCase().contains(q))
               .toList();
           if (locs.isEmpty) return null;
           return CountryGroup(
@@ -215,8 +206,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
             const SizedBox(width: 8),
             Text(
               t.t('location'),
-              style:
-                  const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -224,9 +214,9 @@ class _LocationsScreenState extends State<LocationsScreen> {
           IconButton(
             tooltip: t.t('myServers'),
             icon: Icon(Icons.dns_outlined, color: colors.textSecondary),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const MyServersScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const MyServersScreen())),
           ),
           IconButton(
             tooltip: t.t('pingAll'),
@@ -256,7 +246,10 @@ class _LocationsScreenState extends State<LocationsScreen> {
               child: Row(
                 children: [
                   _buildTabPill(
-                      LocationTab.locations, t.t('locations'), colors),
+                    LocationTab.locations,
+                    t.t('locations'),
+                    colors,
+                  ),
                   _buildTabPill(LocationTab.favorite, t.t('favorite'), colors),
                   _buildTabPill(LocationTab.recent, t.t('recent'), colors),
                 ],
@@ -267,13 +260,16 @@ class _LocationsScreenState extends State<LocationsScreen> {
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: colors.bgElevated2,
                   borderRadius: BorderRadius.circular(10),
-                  border:
-                      Border.all(color: colors.warning.withValues(alpha: 0.5)),
+                  border: Border.all(
+                    color: colors.warning.withValues(alpha: 0.5),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -282,8 +278,10 @@ class _LocationsScreenState extends State<LocationsScreen> {
                     Expanded(
                       child: Text(
                         t.t('staleData'),
-                        style:
-                            TextStyle(color: colors.textSecondary, fontSize: 11),
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                     TextButton(
@@ -305,8 +303,11 @@ class _LocationsScreenState extends State<LocationsScreen> {
                     hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
                     filled: true,
                     fillColor: colors.bgElevated,
-                    prefixIcon: Icon(Icons.search,
-                        color: colors.textSecondary, size: 20),
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: colors.textSecondary,
+                      size: 20,
+                    ),
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -322,10 +323,10 @@ class _LocationsScreenState extends State<LocationsScreen> {
               child: vpn.loadFailed
                   ? _buildLoadError(colors, t)
                   : (vpn.isLoadingLocations && vpn.cachedLocations.isEmpty)
-                      ? Center(
-                          child: CircularProgressIndicator(color: colors.accent),
-                        )
-                      : _buildTabContent(colors, t),
+                  ? Center(
+                      child: CircularProgressIndicator(color: colors.accent),
+                    )
+                  : _buildTabContent(colors, t),
             ),
           ],
         ),
@@ -386,8 +387,9 @@ class _LocationsScreenState extends State<LocationsScreen> {
           children: [
             _buildOptimalCard(colors, t),
             const SizedBox(height: 10),
-            ..._filteredGroups
-                .map((country) => _buildCountryAccordion(country, colors, t)),
+            ..._filteredGroups.map(
+              (country) => _buildCountryAccordion(country, colors, t),
+            ),
           ],
         );
       case LocationTab.favorite:
@@ -438,16 +440,16 @@ class _LocationsScreenState extends State<LocationsScreen> {
   Widget _buildOptimalCard(AppColors colors, I18n t) {
     final best = vpn.getOptimalLocation();
     final isSelected =
-        vpn.selectedMeta != null && best != null && vpn.selectedMeta!.id == best.id;
+        vpn.selectedMeta != null &&
+        best != null &&
+        vpn.selectedMeta!.id == best.id;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(
         color: colors.bgElevated,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isSelected ? colors.accent : colors.border,
-        ),
+        border: Border.all(color: isSelected ? colors.accent : colors.border),
       ),
       child: Material(
         color: Colors.transparent,
@@ -499,7 +501,8 @@ class _LocationsScreenState extends State<LocationsScreen> {
     I18n t,
   ) {
     final isOpen = _openCountry == country.countryCode;
-    final hasActiveServer = vpn.status == ConnStatus.connected &&
+    final hasActiveServer =
+        vpn.status == ConnStatus.connected &&
         vpn.connectedMeta != null &&
         country.locations.any((l) => vpn.connectedMeta!.id == l.id);
 
@@ -575,8 +578,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
     return Material(
       color: Colors.transparent,
       child: ListTile(
-        contentPadding:
-            EdgeInsets.only(left: inAccordion ? 28 : 16, right: 14),
+        contentPadding: EdgeInsets.only(left: inAccordion ? 28 : 16, right: 14),
         leading: CountryFlag(
           countryCode: loc.countryCode,
           width: 22,

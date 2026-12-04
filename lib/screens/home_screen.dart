@@ -98,10 +98,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     HapticFeedback.mediumImpact();
 
     final vpn = context.read<VpnController>();
-    if (vpn.status == ConnStatus.connected ||
-        vpn.status == ConnStatus.connecting ||
-        vpn.status == ConnStatus.reconnecting ||
-        vpn.status == ConnStatus.switching) {
+    if (vpn.hasActiveConnection) {
       await vpn.disconnect(waitForNative: true);
       HapticFeedback.lightImpact();
       _showConnectResult();
@@ -109,9 +106,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     if (vpn.selectedMeta == null) {
-      final res = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(builder: (_) => const LocationsScreen()),
-      );
+      final res = await Navigator.of(
+        context,
+      ).push<bool>(MaterialPageRoute(builder: (_) => const LocationsScreen()));
       if (res == true && mounted) {
         final splitController = context.read<SplitTunnelingController>();
         await context.read<VpnController>().connect(splitController);
@@ -178,11 +175,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final colors = context.read<ThemeController>().colors;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(message, style: TextStyle(color: colors.text)),
-        backgroundColor: colors.bgElevated,
-        behavior: SnackBarBehavior.floating,
-      ));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, style: TextStyle(color: colors.text)),
+          backgroundColor: colors.bgElevated,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override
@@ -197,6 +196,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final isReconnecting = vpn.status == ConnStatus.reconnecting;
     final isSwitching = vpn.status == ConnStatus.switching;
     final isBusy = isConnecting || isReconnecting || isSwitching;
+    final displayedMeta = vpn.hasActiveConnection
+        ? vpn.connectedMeta ?? vpn.selectedMeta
+        : vpn.selectedMeta;
+    final displayedCustom = vpn.customServerById(displayedMeta?.id);
+    final selectionDiffers =
+        vpn.hasActiveConnection &&
+        vpn.connectedMeta != null &&
+        vpn.selectedMeta != null &&
+        vpn.connectedMeta!.id != vpn.selectedMeta!.id;
 
     return Scaffold(
       backgroundColor: colors.bg,
@@ -211,16 +219,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           IconButton(
             icon: Icon(Icons.dns_outlined, color: colors.text),
             tooltip: t.t('myServers'),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const MyServersScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const MyServersScreen())),
           ),
           IconButton(
             icon: Icon(Icons.settings_outlined, color: colors.text),
             tooltip: t.t('settings'),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
           ),
         ],
       ),
@@ -231,8 +239,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight:
-                      (constraints.maxHeight - 32).clamp(0, double.infinity).toDouble(),
+                  minHeight: (constraints.maxHeight - 32)
+                      .clamp(0, double.infinity)
+                      .toDouble(),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,29 +272,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         child: Row(
                           children: [
-                            if (vpn.selectedCustomServer != null)
-                              Icon(Icons.dns_outlined,
-                                  color: colors.accent, size: 24)
-                            else if (vpn.selectedMeta != null)
+                            if (displayedCustom != null)
+                              Icon(
+                                Icons.dns_outlined,
+                                color: colors.accent,
+                                size: 24,
+                              )
+                            else if (displayedMeta != null)
                               CountryFlag(
-                                countryCode: vpn.selectedMeta!.countryCode,
+                                countryCode: displayedMeta.countryCode,
                                 width: 28,
                                 height: 20,
                               )
                             else
-                              Icon(Icons.public,
-                                  color: colors.accent, size: 24),
+                              Icon(
+                                Icons.public,
+                                color: colors.accent,
+                                size: 24,
+                              ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    vpn.selectedCustomServer != null
-                                        ? vpn.selectedCustomServer!.name
-                                        : vpn.selectedMeta != null
-                                            ? '${vpn.selectedMeta!.country} - ${vpn.selectedMeta!.city}'
-                                            : t.t('selectLocation'),
+                                    displayedCustom != null
+                                        ? displayedCustom.name
+                                        : displayedMeta != null
+                                        ? _locationName(
+                                            displayedMeta.country,
+                                            displayedMeta.city,
+                                          )
+                                        : t.t('selectLocation'),
                                     style: TextStyle(
                                       color: colors.text,
                                       fontWeight: FontWeight.bold,
@@ -293,11 +311,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   Text(
-                                    vpn.selectedCustomServer != null
+                                    displayedCustom != null
                                         ? t.t('customServer')
-                                        : vpn.selectedMeta != null
-                                            ? t.t('clickToChoose')
-                                            : t.t('selectLocation'),
+                                        : displayedMeta != null
+                                        ? t.t('clickToChoose')
+                                        : t.t('selectLocation'),
                                     style: TextStyle(
                                       color: colors.textSecondary,
                                       fontSize: 11,
@@ -311,6 +329,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+
+                    if (selectionDiffers) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '${t.t('nextConnection')}: '
+                        '${vpn.selectedCustomServer?.name ?? _locationName(vpn.selectedMeta!.country, vpn.selectedMeta!.city)}',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
 
                     if (vpn.adblockFallbackUsed && isConn) ...[
                       const SizedBox(height: 10),
@@ -330,6 +360,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         button: true,
                         label: isConn
                             ? t.t('disconnect')
+                            : isBusy
+                            ? t.t('cancel')
                             : t.t('connect'),
                         child: GestureDetector(
                           onTap: _togglePower,
@@ -348,11 +380,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               boxShadow: isConn
                                   ? [
                                       BoxShadow(
-                                        color: colors.success
-                                            .withValues(alpha: 0.3),
+                                        color: colors.success.withValues(
+                                          alpha: 0.3,
+                                        ),
                                         blurRadius: 30,
                                         spreadRadius: 5,
-                                      )
+                                      ),
                                     ]
                                   : [],
                             ),
@@ -385,18 +418,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         isConn
                             ? t.t('connected')
                             : isSwitching
-                                ? t.t('switching')
-                                : isReconnecting
-                                    ? t.t('reconnecting')
-                                    : isConnecting
-                                        ? t.t('connecting')
-                                        : t.t('disconnected'),
+                            ? t.t('switching')
+                            : isReconnecting
+                            ? t.t('reconnecting')
+                            : isConnecting
+                            ? t.t('connecting')
+                            : t.t('disconnected'),
                         style: TextStyle(
                           color: isReconnecting
                               ? colors.warning
                               : isConn
-                                  ? colors.success
-                                  : colors.textSecondary,
+                              ? colors.success
+                              : colors.textSecondary,
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -421,17 +454,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.arrow_downward_rounded,
-                                  color: colors.accent, size: 20),
+                              Icon(
+                                Icons.arrow_downward_rounded,
+                                color: colors.accent,
+                                size: 20,
+                              ),
                               const SizedBox(width: 8),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(t.t('download'),
-                                      style: TextStyle(
-                                        color: colors.textSecondary,
-                                        fontSize: 11,
-                                      )),
+                                  Text(
+                                    t.t('download'),
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
                                   Text(
                                     _formatSpeed(_downBps),
                                     style: TextStyle(
@@ -447,17 +485,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           Container(width: 1, height: 28, color: colors.border),
                           Row(
                             children: [
-                              Icon(Icons.arrow_upward_rounded,
-                                  color: colors.accent3, size: 20),
+                              Icon(
+                                Icons.arrow_upward_rounded,
+                                color: colors.accent3,
+                                size: 20,
+                              ),
                               const SizedBox(width: 8),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(t.t('upload'),
-                                      style: TextStyle(
-                                        color: colors.textSecondary,
-                                        fontSize: 11,
-                                      )),
+                                  Text(
+                                    t.t('upload'),
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
                                   Text(
                                     _formatSpeed(_upBps),
                                     style: TextStyle(
@@ -483,6 +526,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
+
+  String _locationName(String country, String city) =>
+      [country, city].where((part) => part.isNotEmpty).join(' - ');
 
   Widget _buildAdblockFallbackBanner(
     AppColors colors,
@@ -537,10 +583,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               style: TextStyle(color: colors.textSecondary, fontSize: 11),
             ),
           ),
-          TextButton(
-            onPressed: _reconnect,
-            child: Text(t.t('reconnect')),
-          ),
+          TextButton(onPressed: _reconnect, child: Text(t.t('reconnect'))),
         ],
       ),
     );
