@@ -90,6 +90,19 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Analyze release source
+        run: flutter analyze --no-pub
+
+      - name: Test Flutter code
+        run: flutter test --no-pub
+
+      - name: Configure Android tests
+        run: flutter build apk --debug --config-only --no-pub
+
+      - name: Test Android native code
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
       - name: Verify backend config signatures
         run: dart run tool/verify_live_signatures.dart
 
