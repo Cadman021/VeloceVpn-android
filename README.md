@@ -1,8 +1,20 @@
 # Veloce VPN — Android
 
+**English** | [فارسی](README.fa.md)
+
 A lightweight Android VPN client built with Flutter and the [Xray-core](https://github.com/XTLS/Xray-core) native library (via `libXray`). The app downloads a health-checked server list from the Veloce backend or imports your own VLESS/VMess/Trojan/Shadowsocks servers, connects through a local TUN interface, and provides per-app split tunneling, domain/IP exclusions, an ad-block server variant and a Quick Settings tile.
 
 > **Status:** Android-only, 1.2.0. The iOS, web, Windows, Linux and macOS folders are Flutter template leftovers and are not supported.
+
+## Screenshots
+
+Captured from the development build on a physical Android device, with Persian RTL and the dark theme. The personal system status area is cropped out.
+
+<p align="center">
+  <img src="docs/images/home-fa-dark.png" width="250" alt="Veloce home screen in Persian">
+  <img src="docs/images/locations-fa-dark.png" width="250" alt="Country and server selection">
+  <img src="docs/images/settings-fa-dark.png" width="250" alt="Veloce settings in Persian">
+</p>
 
 ---
 
