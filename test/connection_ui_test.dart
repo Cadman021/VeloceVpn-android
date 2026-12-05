@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -244,6 +247,101 @@ void main() {
       find.descendant(of: nextRow, matching: find.text('ACTIVE')),
       findsNothing,
     );
+  });
+
+  testWidgets(
+    'closing and reopening add-server dialog keeps the screen alive',
+    (tester) async {
+      await show(tester, const MyServersScreen());
+
+      await tester.tap(find.text('Add server').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Paste a share link or subscription URL'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('My Servers'), findsOneWidget);
+      expect(find.text('Add server'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Add server').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Paste a share link or subscription URL'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final dismissal in ['back', 'barrier']) {
+    testWidgets(
+      'add-server dialog survives $dismissal dismissal after typing',
+      (tester) async {
+        await show(tester, const MyServersScreen());
+        await tester.tap(find.text('Add server').first);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byType(TextField),
+          'https://example.com/sub',
+        );
+        await tester.pump();
+        expect(find.text('Import subscription'), findsOneWidget);
+
+        if (dismissal == 'back') {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tapAt(const Offset(5, 5));
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('My Servers'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Add server').first);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          isEmpty,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets('clipboard completion after add-server dismissal is ignored', (
+    tester,
+  ) async {
+    final clipboard = Completer<Map<String, dynamic>?>();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return clipboard.future;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await show(tester, const MyServersScreen());
+    await tester.tap(find.text('Add server').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.content_paste));
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    clipboard.complete({'text': 'https://example.com/sub'});
+    await tester.pumpAndSettle();
+
+    expect(find.text('My Servers'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('failed recovery stays visible and retry starts a connection', (

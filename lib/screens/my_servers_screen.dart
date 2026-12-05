@@ -28,91 +28,11 @@ class _MyServersScreenState extends State<MyServersScreen> {
     if (_busy) return;
     final colors = context.read<ThemeController>().colors;
     final t = context.read<I18n>();
-    final controller = TextEditingController();
-
     final input = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.bgElevated,
-        title: Text(
-          t.t('addServer'),
-          style: TextStyle(color: colors.text, fontSize: 18),
-        ),
-        content: StatefulBuilder(
-          builder: (ctx, setDialogState) => SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  minLines: 3,
-                  maxLines: 6,
-                  onChanged: (_) => setDialogState(() {}),
-                  style: TextStyle(color: colors.text, fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: t.t('addServerHint'),
-                    hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-                    filled: true,
-                    fillColor: colors.bgElevated2,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: colors.border),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  t.t('addServerHelp'),
-                  style: TextStyle(color: colors.textSecondary, fontSize: 11),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () async {
-                      final data = await Clipboard.getData(
-                        Clipboard.kTextPlain,
-                      );
-                      final text = data?.text;
-                      if (text == null || text.isEmpty) return;
-                      controller.text = text;
-                      controller.selection = TextSelection.collapsed(
-                        offset: controller.text.length,
-                      );
-                      setDialogState(() {});
-                    },
-                    icon: const Icon(Icons.content_paste, size: 16),
-                    label: Text(t.t('pasteFromClipboard')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              t.t('cancel'),
-              style: TextStyle(color: colors.textSecondary),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: colors.accent),
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: Text(
-              controller.text.trim().toLowerCase().startsWith('http')
-                  ? t.t('importSubscription')
-                  : t.t('add'),
-            ),
-          ),
-        ],
-      ),
+      builder: (_) => _AddServerDialog(colors: colors, t: t),
     );
-    controller.dispose();
-    if (input == null || input.trim().isEmpty) return;
+    if (!mounted || input == null || input.trim().isEmpty) return;
     await _import(input.trim());
   }
 
@@ -512,6 +432,108 @@ class _MyServersScreenState extends State<MyServersScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AddServerDialog extends StatefulWidget {
+  const _AddServerDialog({required this.colors, required this.t});
+
+  final AppColors colors;
+  final I18n t;
+
+  @override
+  State<_AddServerDialog> createState() => _AddServerDialogState();
+}
+
+class _AddServerDialogState extends State<_AddServerDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = data?.text;
+    if (text == null || text.isEmpty) return;
+    setState(() {
+      _controller.text = text;
+      _controller.selection = TextSelection.collapsed(offset: text.length);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    final t = widget.t;
+    return AlertDialog(
+      backgroundColor: colors.bgElevated,
+      title: Text(
+        t.t('addServer'),
+        style: TextStyle(color: colors.text, fontSize: 18),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 6,
+              onChanged: (_) => setState(() {}),
+              style: TextStyle(color: colors.text, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: t.t('addServerHint'),
+                hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
+                filled: true,
+                fillColor: colors.bgElevated2,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: colors.border),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              t.t('addServerHelp'),
+              style: TextStyle(color: colors.textSecondary, fontSize: 11),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _paste,
+                icon: const Icon(Icons.content_paste, size: 16),
+                label: Text(t.t('pasteFromClipboard')),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            t.t('cancel'),
+            style: TextStyle(color: colors.textSecondary),
+          ),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: colors.accent),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(
+            _controller.text.trim().toLowerCase().startsWith('http')
+                ? t.t('importSubscription')
+                : t.t('add'),
+          ),
+        ),
+      ],
     );
   }
 }
