@@ -49,6 +49,8 @@ class VeloceVpnService : VpnService() {
 
         private const val TAG = "VeloceVpn"
         private const val METRICS_PORT = XrayConfigBuilder.METRICS_PORT
+        private const val DEBUG_VARS_PATH = "/debug/vars"
+        private const val METRICS_PATH = "/metrics"
         private const val MAX_RECONNECT_ATTEMPTS = 6
         private const val HEALTH_INTERVAL_SECONDS = 45L
         private const val HEALTH_FAILURE_THRESHOLD = 3
@@ -128,6 +130,10 @@ class VeloceVpnService : VpnService() {
     private var activeExcludedIpsDomains: List<String> = emptyList()
     private var activeSocksPort = 10808
     private var activeMetricsPort = METRICS_PORT
+    /** Loopback path that answered last, so a working format is probed first. */
+    @Volatile
+    private var currentStatsPath: String? = null
+    private var metricsFailures = 0
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val reconnectRunnable = Runnable { reconnectNow() }
@@ -566,6 +572,8 @@ class VeloceVpnService : VpnService() {
         statsAvailable = false
         totalDownBytes = 0L
         totalUpBytes = 0L
+        currentStatsPath = null
+        metricsFailures = 0
     }
 
     private fun startMonitors() {
@@ -604,69 +612,81 @@ class VeloceVpnService : VpnService() {
 
     private fun pollMetrics() {
         if (!isRunning || stopRequested.get() || isReconnecting) return
+        val sample = fetchStats() ?: run {
+            statsAvailable = false
+            metricsFailures++
+            if (metricsFailures == 1) {
+                Log.d(TAG, "tunnel stats unavailable on 127.0.0.1:$activeMetricsPort")
+            }
+            return
+        }
+        metricsFailures = 0
+        totalDownBytes = sample.first
+        totalUpBytes = sample.second
+        statsAvailable = true
+    }
+
+    /**
+     * Reads Xray's traffic counters over the loopback metrics listener.
+     *
+     * libXray builds register Xray's `stats` handler and the Prometheus
+     * `/metrics` handler behind different feature flags, so a given build may
+     * expose either `/debug/vars` (the Go expvar JSON dump, including
+     * `stats`) or `/metrics`. Both are tried before giving up; the format is
+     * recorded so a recovered listener stops paying for a failing probe.
+     */
+    private fun fetchStats(): Pair<Long, Long>? {
+        for (path in statsPaths()) {
+            val body = readMetricsBody(path) ?: continue
+            val sample =
+                if (path == DEBUG_VARS_PATH) TunnelStats.parseDebugVars(body) else TunnelStats.parsePrometheus(body)
+            if (sample != null) {
+                currentStatsPath = path
+                return sample
+            }
+        }
+        return null
+    }
+
+    private fun statsPaths(): List<String> {
+        // Probe the recorded format first, then the other one; a new Xray
+        // instance may expose a different endpoint than the last session.
+        val known = currentStatsPath
+        return if (known == DEBUG_VARS_PATH) {
+            listOf(DEBUG_VARS_PATH, METRICS_PATH)
+        } else if (known == METRICS_PATH) {
+            listOf(METRICS_PATH, DEBUG_VARS_PATH)
+        } else {
+            listOf(DEBUG_VARS_PATH, METRICS_PATH)
+        }
+    }
+
+    private fun readMetricsBody(path: String): String? =
         try {
-            val connection = URL("http://127.0.0.1:$activeMetricsPort/metrics").openConnection() as HttpURLConnection
+            val connection = URL("http://127.0.0.1:$activeMetricsPort$path").openConnection() as HttpURLConnection
             connection.connectTimeout = 1500
             connection.readTimeout = 1500
             connection.requestMethod = "GET"
             try {
-                if (connection.responseCode != 200) return
-                val body =
+                if (connection.responseCode != 200) {
+                    null
+                } else {
                     BufferedReader(InputStreamReader(connection.inputStream)).use { reader ->
                         reader.readText()
                     }
-                val down = findCounter(body, "downlink")
-                val up = findCounter(body, "uplink")
-                if (down != null && up != null) {
-                    totalDownBytes = down
-                    totalUpBytes = up
-                    statsAvailable = true
                 }
             } finally {
                 connection.disconnect()
             }
-        } catch (e: Exception) {
-            // Metrics are best-effort; the UI falls back to device totals.
-            statsAvailable = false
-            Log.d(TAG, "metrics unavailable: ${e.javaClass.simpleName}")
+        } catch (_: Exception) {
+            null
         }
-    }
 
-    /**
-     * Prometheus output is line based: `metric_name{labels} value`.
-     * Xray exposes global traffic counters; per-inbound counters are used as
-     * a fallback if the metric set changes between Xray versions.
-     */
-    private fun findCounter(
-        body: String,
-        direction: String,
-    ): Long? {
-        var bestScore = -1
-        var bestValue: Long? = null
-        for (line in body.lineSequence()) {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
-            val space = trimmed.lastIndexOf(' ')
-            if (space <= 0) continue
-            val value = trimmed.substring(space + 1).toDoubleOrNull() ?: continue
-            val metric = trimmed.substring(0, space)
-            val name = metric.substringBefore('{')
-            if (!name.contains("bytes") || !name.contains(direction)) continue
-            val score =
-                when {
-                    name.contains("traffic") && !name.contains("inbound") && !name.contains("outbound") -> 4
-                    name.contains("traffic") -> 3
-                    name.contains("outbound") -> 2
-                    name.contains("inbound") -> 1
-                    else -> 0
-                }
-            if (score > bestScore || (score == bestScore && value > (bestValue ?: -1L))) {
-                bestScore = score
-                bestValue = value.toLong()
-            }
-        }
-        return bestValue
-    }
+
+
+
+
+
 
     private fun healthProbe() {
         if (!isRunning || isReconnecting || stopRequested.get()) return

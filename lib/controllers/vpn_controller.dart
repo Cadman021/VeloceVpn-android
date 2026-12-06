@@ -125,11 +125,15 @@ class NativeVpnBridge {
   Future<void> setAutoConnectOnBoot(bool enabled) =>
       _channel.invokeMethod('setAutoConnectOnBoot', {'enabled': enabled});
 
+  /// Sample of the tunnel counters. `source` is 1 when the counters came from
+  /// Xray and 0 when native has no tunnel counter (the UI must then not show
+  /// a speed instead of a misleading `0 B/s`).
   Future<Map<String, int>> speed() async {
     final result = await _channel.invokeMapMethod<String, dynamic>('speed');
     return {
       'downBps': (result?['downBps'] as num?)?.toInt() ?? 0,
       'upBps': (result?['upBps'] as num?)?.toInt() ?? 0,
+      'source': (result?['source'] as num?)?.toInt() ?? 0,
     };
   }
 }
@@ -973,7 +977,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<Map<String, int>> getSpeed() {
     if (status != ConnStatus.connected) {
-      return Future.value({'downBps': 0, 'upBps': 0});
+      return Future.value({'downBps': 0, 'upBps': 0, 'source': 0});
     }
     return bridge.speed();
   }

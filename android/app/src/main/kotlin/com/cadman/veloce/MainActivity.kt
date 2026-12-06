@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
@@ -588,26 +587,19 @@ class MainActivity : FlutterActivity() {
 
     private fun getDeviceSpeed(): Map<String, Long> {
         // Prefer Xray's loopback metrics: these counters describe only the
-        // tunnel, not every app on the device. TrafficStats is a fallback for
-        // the short window before the first metrics scrape.
-        val tunnelStats = VeloceVpnService.statsAvailable
-        val currentRx =
-            if (tunnelStats) {
-                VeloceVpnService.totalDownBytes
-            } else {
-                TrafficStats.getTotalRxBytes()
-            }
-        val currentTx =
-            if (tunnelStats) {
-                VeloceVpnService.totalUpBytes
-            } else {
-                TrafficStats.getTotalTxBytes()
-            }
-        val now = System.currentTimeMillis()
-
-        if (currentRx == TrafficStats.UNSUPPORTED.toLong() || currentTx == TrafficStats.UNSUPPORTED.toLong()) {
-            return mapOf("downBps" to 0L, "upBps" to 0L)
+        // tunnel, not every app on the device. Device totals are only used
+        // before Xray exposes a counter, and are never mixed into a running
+        // tunnel series (different units would look like a real transfer).
+        if (!VeloceVpnService.statsAvailable) {
+            return mapOf(
+                "downBps" to 0L,
+                "upBps" to 0L,
+                "source" to SOURCE_NONE.toLong(),
+            )
         }
+        val currentRx = VeloceVpnService.totalDownBytes
+        val currentTx = VeloceVpnService.totalUpBytes
+        val now = System.currentTimeMillis()
 
         // Counters restart from zero on reconnect/xray restart.
         if (currentRx < lastRxBytes || currentTx < lastTxBytes) {
@@ -616,15 +608,26 @@ class MainActivity : FlutterActivity() {
             lastTxBytes = 0L
         }
 
-        if (lastSampleTime == 0L || lastRxBytes == 0L) {
+        // A zero counter is a valid sample; only an unsampled baseline is not.
+        if (lastSampleTime == 0L) {
             lastRxBytes = currentRx
             lastTxBytes = currentTx
             lastSampleTime = now
-            return mapOf("downBps" to 0L, "upBps" to 0L)
+            return mapOf(
+                "downBps" to 0L,
+                "upBps" to 0L,
+                "source" to SOURCE_TUNNEL.toLong(),
+            )
         }
 
         val elapsedSec = (now - lastSampleTime) / 1000.0
-        if (elapsedSec <= 0) return mapOf("downBps" to 0L, "upBps" to 0L)
+        if (elapsedSec <= 0) {
+            return mapOf(
+                "downBps" to 0L,
+                "upBps" to 0L,
+                "source" to SOURCE_TUNNEL.toLong(),
+            )
+        }
 
         val rxDelta = currentRx - lastRxBytes
         val txDelta = currentTx - lastTxBytes
@@ -636,6 +639,15 @@ class MainActivity : FlutterActivity() {
         return mapOf(
             "downBps" to if (rxDelta > 0) (rxDelta / elapsedSec).toLong() else 0L,
             "upBps" to if (txDelta > 0) (txDelta / elapsedSec).toLong() else 0L,
+            "source" to SOURCE_TUNNEL.toLong(),
         )
+    }
+
+    companion object {
+        /** No tunnel counter is available; the UI must not show a speed. */
+        private const val SOURCE_NONE = 0L
+
+        /** Counters come from Xray's own tunnel statistics. */
+        private const val SOURCE_TUNNEL = 1L
     }
 }

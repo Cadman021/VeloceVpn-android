@@ -28,6 +28,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<void>? _speedSub;
   int _downBps = 0;
   int _upBps = 0;
+
+  /// Xray reported at least one tunnel sample for the current session. Until
+  /// then the numbers mean "no counter yet", not "no traffic".
+  bool _speedAvailable = false;
   bool _isResumed = true;
 
   @override
@@ -59,14 +63,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           setState(() {
             _downBps = sp['downBps'] ?? 0;
             _upBps = sp['upBps'] ?? 0;
+            _speedAvailable = (sp['source'] ?? 0) == 1;
           });
         } catch (_) {
           // Ignore speed errors while connected.
         }
-      } else if (_downBps != 0 || _upBps != 0) {
+      } else if (_downBps != 0 || _upBps != 0 || _speedAvailable) {
         setState(() {
           _downBps = 0;
           _upBps = 0;
+          _speedAvailable = false;
         });
       }
     });
@@ -89,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   String _formatSpeed(int bps) {
+    if (!_speedAvailable) return context.read<I18n>().t('speedUnavailable');
     if (bps < 1024) return '$bps B/s';
     if (bps < 1024 * 1024) return '${(bps / 1024).toStringAsFixed(1)} KB/s';
     return '${(bps / (1024 * 1024)).toStringAsFixed(1)} MB/s';

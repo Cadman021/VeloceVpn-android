@@ -34,6 +34,9 @@ class _Bridge extends NativeVpnBridge {
   int starts = 0;
   int stops = 0;
 
+  /// 1 = Xray tunnel counters, 0 = no tunnel counter (native fallback).
+  int speedSource = 1;
+
   @override
   Future<NativeVpnState> state() async => NativeVpnState.fromMap({
     'configId': configId,
@@ -71,7 +74,8 @@ class _Bridge extends NativeVpnBridge {
   }
 
   @override
-  Future<Map<String, int>> speed() async => {'downBps': 0, 'upBps': 0};
+  Future<Map<String, int>> speed() async =>
+      {'downBps': 0, 'upBps': 0, 'source': speedSource};
 }
 
 class _NoUpdates extends UpdateController {
@@ -153,6 +157,34 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('home hides the speed when native has no tunnel counter', (
+    tester,
+  ) async {
+    await vpn.selectLocation(old);
+    vpn
+      ..status = ConnStatus.connected
+      ..connectedMeta = old;
+    bridge
+      ..configId = old.id
+      ..sessionId = 'live-session'
+      ..running = true
+      ..speedSource = 0;
+
+    await show(tester, const HomeScreen());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+
+    // A missing counter must never be rendered as real 0 B/s traffic.
+    expect(find.text('n/a'), findsNWidgets(2));
+    expect(find.text('0 B/s'), findsNothing);
+
+    bridge.speedSource = 1;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('0 B/s'), findsNWidgets(2));
+    expect(find.text('n/a'), findsNothing);
+  });
 
   testWidgets('locations switch the native tunnel while reconnecting', (
     tester,

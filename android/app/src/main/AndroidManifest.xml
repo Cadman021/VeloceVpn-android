@@ -20,7 +20,8 @@
         android:roundIcon="@mipmap/ic_launcher_veloce_round"
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:dataExtractionRules="@xml/data_extraction_rules">
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config">
 
         <!-- تعریف سرویس VPN همراه با نوع Foreground Service و Property اختصاصی -->
         <service
