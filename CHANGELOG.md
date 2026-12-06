@@ -3,6 +3,30 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-06
+
+### Fixed
+
+- The traffic indicator no longer shows a permanent `0 B/s` while connected: Android's cleartext-HTTP policy blocked the loopback scrape of Xray's metrics listener, and the bundled `libXray` build serves `/debug/vars` instead of `/metrics`. Both the request and the parsing are fixed, and only inbound counters are summed so the same bytes are not counted twice
+- While disconnected, or when Xray exposes no counter, the indicator now reads `n/a` instead of a misleading `0 B/s`; device-wide totals are no longer mixed into a tunnel series
+- Adding a server no longer throws when the dialog is closed with the back gesture or by tapping outside it, and a clipboard result that arrives after dismissal is ignored
+- Selecting another server while the tunnel is reconnecting now switches the real tunnel instead of leaving the UI and the active tunnel on different servers
+- A failed automatic reconnect keeps its recovery card visible with a retry action instead of silently reverting to "disconnected"
+- Subscriptions and configs are no longer buffered without a size limit before being rejected; oversized or slow responses are aborted mid-download
+- Latency-test scratch files are unique per request, so parallel tests cannot overwrite each other
+
+### Added
+
+- `tool/android_network_probe`: a standalone adb-UID probe that samples system DNS, TLS-validated HTTPS over IPv4/IPv6, UDP STUN bindings and routes with and without the tunnel
+
+### Changed
+
+- The release workflow now requires `flutter analyze`, the Dart tests and the Kotlin unit tests to pass on the exact commit being released, before any APK is built
+
+### Security
+
+- The network security config permits cleartext HTTP only for `127.0.0.1` and `localhost`; every other host still rejects cleartext, keeping the default block on plaintext traffic
+
 ## [1.2.0] - 2026-11-27
 
 ### Added

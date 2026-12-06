@@ -4,7 +4,7 @@
 
 A lightweight Android VPN client built with Flutter and the [Xray-core](https://github.com/XTLS/Xray-core) native library (via `libXray`). The app downloads a health-checked server list from the Veloce backend or imports your own VLESS/VMess/Trojan/Shadowsocks servers, connects through a local TUN interface, and provides per-app split tunneling, domain/IP exclusions, an ad-block server variant and a Quick Settings tile.
 
-> **Status:** Android-only, 1.2.0. The iOS, web, Windows, Linux and macOS folders are Flutter template leftovers and are not supported.
+> **Status:** Android-only, 1.2.1. The iOS, web, Windows, Linux and macOS folders are Flutter template leftovers and are not supported.
 
 ## Screenshots
 
@@ -146,8 +146,8 @@ Configure these repository secrets before tagging:
 Then bump `version:` in `pubspec.yaml`, commit, and push a matching tag:
 
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 ---
@@ -182,13 +182,13 @@ Backend contract used by the client:
 - `GET /api/v1/xray/{configId}.adblock.json` → same shape, ad-block variant
 - `GET /api/v1/xray/{configId}[.adblock].json.sig` → detached Ed25519 signature envelope for the exact response bytes
 
-The API client accepts an ordered list of base URLs (`kCentralApiBases` in `lib/services/api_service.dart`). Only the primary host is configured in 1.2.0; additional mirrors can be added there without changing the rest of the app.
+The API client accepts an ordered list of base URLs (`kCentralApiBases` in `lib/services/api_service.dart`). Only the primary host is configured in 1.2.1; additional mirrors can be added there without changing the rest of the app.
 
 ---
 
-## Known limitations (1.2.0)
+## Known limitations (1.2.1)
 
-- Throughput uses Xray's loopback metrics when available. For the first ~1–2 seconds after connecting, or if the metrics endpoint cannot bind, the app falls back to device-wide `TrafficStats`; that fallback is not per-tunnel accounting.
+- Throughput is read from Xray's own tunnel counters over its loopback listener, which is the only local traffic it depends on. Until the first sample lands (about a second after connecting), or when Xray exposes no counter, the indicator reads `n/a` rather than a number; there is no device-wide fallback, so the value is always per-tunnel.
 - Auto-reconnect is bounded to six attempts with exponential backoff. After that the tunnel stops and the user must reconnect manually; aggressive OEM battery managers may also stop the service.
 - Centrally downloaded configurations must carry a valid Ed25519 signature from one of the public keys pinned in `lib/services/config_signing.dart`. A missing, stale or invalid signature is rejected; an older config is reused only if it passed verification earlier in the same process. User-imported custom servers and subscriptions are not covered by this signature. Config hardening also rebuilds the Xray root from an allowlist, drops server listeners/logging/env/scripts, restricts outbounds to one supported proxy, and preserves only validated block rules. A compromised backend can still choose the proxy endpoint/transport and inject block rules, so HTTPS still protects availability and privacy.
 - The health probe uses a loopback SOCKS connection to public IP addresses (`1.1.1.1:443` / `8.8.8.8:53`); a server that blocks both destinations may look unhealthy even when other traffic works.
