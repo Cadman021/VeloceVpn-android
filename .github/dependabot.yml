@@ -1,0 +1,49 @@
+# Dependabot configuration: https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+version: 2
+updates:
+  # GitHub Actions used by .github/workflows/*.yml
+  # (actions/checkout, actions/setup-java, subosito/flutter-action,
+  #  actions/upload-artifact, softprops/action-gh-release)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Dart/Flutter packages (pubspec.yaml at the repository root)
+  - package-ecosystem: "pub"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    # Group tested minor/patch bumps into one PR; major bumps stay
+    # separate so breaking API changes are reviewed one by one.
+    groups:
+      pub-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Android Gradle plugins/dependencies and the Gradle wrapper
+  # (android/settings.gradle.kts, android/app/build.gradle.kts,
+  #  android/gradle/wrapper/gradle-wrapper.properties)
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      gradle-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
