@@ -11,7 +11,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel only superseded pull-request runs. Runs on main (e.g. back-to-back
+  # Dependabot merges seconds apart) must finish instead of being cancelled
+  # mid-step, which shows up as a misleading "cancelled" failure.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze-test-build:
