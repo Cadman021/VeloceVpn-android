@@ -269,13 +269,11 @@ class _HomeScreenState extends State<HomeScreen>
     return '${two(h)}:${two(m)}:${two(s)}';
   }
 
-  String _protocolLabel(VpnController vpn) {
+  String _protocolLabel(VpnController vpn, I18n t) {
     final meta = vpn.hasActiveConnection
         ? vpn.connectedMeta ?? vpn.selectedMeta
         : vpn.selectedMeta;
-    final custom = vpn.customServerById(meta?.id);
-    if (custom != null) return custom.protocol.label;
-    return 'Xray';
+    return vpn.protocolLabelForMeta(meta) ?? t.t('configLabel');
   }
 
   @override
@@ -348,11 +346,11 @@ class _HomeScreenState extends State<HomeScreen>
         : isBusy
         ? t.t('heroConnecting')
         : t.t('heroExposed');
-    var protoLine = '${_protocolLabel(vpn)} · ${t.t('statusReady')}';
+    var protoLine = '${_protocolLabel(vpn, t)} · ${t.t('statusReady')}';
     if (isConn) {
-      protoLine = '${_protocolLabel(vpn)} · ${_fmtClock(_elapsedSeconds)}';
+      protoLine = '${_protocolLabel(vpn, t)} · ${_fmtClock(_elapsedSeconds)}';
     } else if (isBusy) {
-      protoLine = '${_protocolLabel(vpn)} · $statusLabel';
+      protoLine = '${_protocolLabel(vpn, t)} · $statusLabel';
     }
     final locationTitle = displayedCustom != null
         ? displayedCustom.name

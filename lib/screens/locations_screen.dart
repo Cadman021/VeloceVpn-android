@@ -94,6 +94,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
       country: loc.country,
       city: loc.city,
       countryCode: loc.countryCode,
+      protocol: loc.protocol,
     );
 
     // The selected server and the server actually carrying the tunnel must

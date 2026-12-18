@@ -248,6 +248,54 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('home shows the protocol of the selected config', (
+    tester,
+  ) async {
+    // 1. Custom server: protocol comes from its share link.
+    final server = CustomServer.fromLink(
+      'vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls#My',
+    );
+    vpn.customServers.add(server);
+    await vpn.selectCustomServer(server);
+    await show(tester, const HomeScreen());
+    await tester.pump();
+    expect(find.textContaining('VLESS · '), findsOneWidget);
+    expect(find.textContaining('Xray · '), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    // 2. Public server: protocol comes from the candidate metadata (the
+    //    backend's share link inside candidates.json).
+    vpn
+      ..isLocationsLoaded = true
+      ..cachedLocations = [
+        CountryGroup(
+          countryName: next.country,
+          countryCode: next.countryCode,
+          locations: [
+            CityLocation(
+              id: next.id,
+              city: next.city,
+              country: next.country,
+              countryCode: next.countryCode,
+              protocol: 'Shadowsocks',
+            ),
+          ],
+        ),
+      ];
+    await vpn.selectLocation(
+      const SelectedLocationMeta(
+        id: 'next',
+        country: 'Germany',
+        city: 'Berlin',
+        countryCode: 'de',
+      ),
+    );
+    await show(tester, const HomeScreen());
+    await tester.pump();
+    expect(find.textContaining('Shadowsocks · '), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('custom server active badge follows connectedMeta', (
     tester,
   ) async {

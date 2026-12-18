@@ -130,6 +130,7 @@ void main() {
     country: 'Japan',
     city: 'Tokyo #2',
     countryCode: 'jp',
+    protocol: 'VLESS',
   );
 
   setUpAll(() async {});
@@ -213,7 +214,7 @@ void main() {
           countryName: 'Australia',
           countryCode: 'au',
           locations: [
-            CityLocation(id: 'au-1', city: 'Sydney #1', country: 'Australia', countryCode: 'au', ping: 3254),
+            CityLocation(id: 'au-1', city: 'Sydney #1', country: 'Australia', countryCode: 'au', protocol: 'Shadowsocks', ping: 3254),
             CityLocation(id: 'au-2', city: 'Sydney #2', country: 'Australia', countryCode: 'au', ping: 838),
             CityLocation(id: 'au-3', city: 'Sydney #3', country: 'Australia', countryCode: 'au')
               ..unreachable = true,

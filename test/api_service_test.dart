@@ -176,6 +176,7 @@ void main() {
               'city': 'Tehran',
               'country': 'Iran',
               'country_code': 'IR',
+              'config': 'ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#T',
             },
             {
               'id': 42,
@@ -202,9 +203,11 @@ void main() {
     final iran = groups.firstWhere((g) => g.countryCode == 'ir');
     expect(iran.countryName, 'Iran');
     expect(iran.locations.single.id, 'tehran-1');
+    expect(iran.locations.single.protocol, 'Shadowsocks');
 
     final germany = groups.firstWhere((g) => g.countryCode == 'de');
     expect(germany.locations.single.id, '42');
+    expect(germany.locations.single.protocol, isNull);
   });
 
   test('xray config is validated and cached', () async {

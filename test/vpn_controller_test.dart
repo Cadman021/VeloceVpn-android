@@ -704,4 +704,55 @@ void main() {
       expect(notifications, 1);
     },
   );
+
+  test('protocol label resolves from custom server, candidates and config', () async {
+    SharedPreferences.setMockInitialValues({});
+    final bridge = _FakeBridge();
+    final api = _FakeApi();
+    final vpn = VpnController(api: api, bridge: bridge);
+    addTearDown(vpn.dispose);
+    addTearDown(api.dispose);
+
+    const publicMeta = SelectedLocationMeta(
+      id: 'tehran-1',
+      country: 'Iran',
+      city: 'Tehran',
+      countryCode: 'ir',
+    );
+    vpn
+      ..isLocationsLoaded = true
+      ..cachedLocations = [
+        CountryGroup(
+          countryName: 'Iran',
+          countryCode: 'ir',
+          locations: [
+            CityLocation(
+              id: 'tehran-1',
+              city: 'Tehran',
+              country: 'Iran',
+              countryCode: 'ir',
+              protocol: 'VMess',
+            ),
+          ],
+        ),
+      ];
+
+    // Candidate metadata supplies the protocol for public servers.
+    expect(vpn.protocolLabelForMeta(publicMeta), 'VMess');
+
+    // Selecting without a protocol fills it in and persists it.
+    await vpn.selectLocation(publicMeta);
+    expect(vpn.selectedMeta?.protocol, 'VMess');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('protocol'), 'VMess');
+
+    // Custom servers use their share-link protocol.
+    final server = CustomServer.fromLink(
+      'trojan://password@example.com:443?security=tls#Custom',
+    );
+    vpn.customServers.add(server);
+    await vpn.selectCustomServer(server);
+    expect(vpn.protocolLabelForMeta(vpn.selectedMeta), 'Trojan');
+    expect(prefs.getString('protocol'), 'Trojan');
+  });
 }

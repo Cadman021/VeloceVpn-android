@@ -250,6 +250,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
         country: prefs.getString('countryName') ?? '',
         city: prefs.getString('cityName') ?? '',
         countryCode: prefs.getString('countryCode') ?? '',
+        protocol: prefs.getString('protocol') ?? _protocolFromCandidates(id),
       );
     }
     adblockOn = prefs.getBool('adblockEnabled') ?? false;
@@ -407,13 +408,94 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> selectLocation(SelectedLocationMeta meta) async {
-    selectedMeta = meta;
+    // Fill the protocol from the candidate list or the custom server when the
+    // caller only knows id/location.
+    final protocol = meta.protocol ?? protocolLabelForMeta(meta);
+    selectedMeta = protocol == null || protocol == meta.protocol
+        ? meta
+        : SelectedLocationMeta(
+            id: meta.id,
+            country: meta.country,
+            city: meta.city,
+            countryCode: meta.countryCode,
+            protocol: protocol,
+          );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('selectedConfigId', meta.id);
     await prefs.setString('countryName', meta.country);
     await prefs.setString('cityName', meta.city);
     await prefs.setString('countryCode', meta.countryCode);
+    final p = selectedMeta?.protocol;
+    if (p != null && p.isNotEmpty) {
+      await prefs.setString('protocol', p);
+    } else {
+      await prefs.remove('protocol');
+    }
     notifyListeners();
+  }
+
+  /// Protocol label for a server selected straight from the candidate list.
+  String? _protocolFromCandidates(String id) {
+    for (final group in cachedLocations) {
+      for (final loc in group.locations) {
+        if (loc.id == id) return loc.protocol;
+      }
+    }
+    return null;
+  }
+
+  /// Display label of the config type for [meta]: custom servers use their
+  /// share-link protocol; public servers use the backend candidate metadata
+  /// (or the last resolved protocol for the active connection).
+  String? protocolLabelForMeta(SelectedLocationMeta? meta) {
+    if (meta == null) return null;
+    final custom = customServerById(meta.id);
+    if (custom != null) return custom.protocol.label;
+    if (meta.protocol != null && meta.protocol!.isNotEmpty) return meta.protocol;
+    return _protocolFromCandidates(meta.id) ?? _resolvedProtocols[meta.id];
+  }
+
+  /// Protocol labels learned from downloaded configs (e.g. when the candidate
+  /// list did not carry a share link for the server).
+  final Map<String, String> _resolvedProtocols = {};
+
+  static const Map<String, String> _outboundProtocolLabels = {
+    'vless': 'VLESS',
+    'vmess': 'VMess',
+    'trojan': 'Trojan',
+    'shadowsocks': 'Shadowsocks',
+  };
+
+  /// Remembers the protocol of a downloaded public config and propagates it
+  /// to the active selection so the home screen can show it.
+  void _rememberProtocol(String id, Map<String, dynamic> config) {
+    final label = _protocolFromConfig(config);
+    if (label == null) return;
+    _resolvedProtocols[id] = label;
+    if (selectedMeta?.id == id && selectedMeta?.protocol != label) {
+      final meta = selectedMeta!;
+      selectedMeta = SelectedLocationMeta(
+        id: meta.id,
+        country: meta.country,
+        city: meta.city,
+        countryCode: meta.countryCode,
+        protocol: label,
+      );
+    }
+  }
+
+  String? _protocolFromConfig(Map<String, dynamic> config) {
+    final outbounds = config['outbounds'];
+    if (outbounds is! List) return null;
+    for (final outbound in outbounds) {
+      if (outbound is! Map) continue;
+      if (outbound['tag'] != null && outbound['tag'] != 'proxy') continue;
+      final p = outbound['protocol']?.toString().toLowerCase();
+      if (p != null && _outboundProtocolLabels.containsKey(p)) {
+        return _outboundProtocolLabels[p];
+      }
+    }
+    return null;
   }
 
   /// Runs [operation] after every previously queued transition. A newer
@@ -608,6 +690,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         try {
           xrayConfig = await api.fetchXrayConfig(target.id, adblock: adblockOn);
+          _rememberProtocol(target.id, xrayConfig);
         } on ApiHttpException catch (e) {
           debugPrint('[Connect] config download failed: $e');
           if (!_isCurrent(epoch)) return false;
@@ -916,6 +999,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
           country: 'Custom',
           city: server.name,
           countryCode: 'xx',
+          protocol: server.protocol.label,
         );
       }
     }
@@ -930,6 +1014,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
             country: location.country,
             city: location.city,
             countryCode: location.countryCode,
+            protocol: location.protocol,
           );
         }
       }
@@ -1056,6 +1141,7 @@ class VpnController extends ChangeNotifier with WidgetsBindingObserver {
       country: 'Custom',
       city: server.name,
       countryCode: 'xx',
+      protocol: server.protocol.label,
     ),
   );
 

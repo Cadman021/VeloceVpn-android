@@ -167,6 +167,7 @@ const Map<String, Map<String, String>> _strings = {
     'ipExclusionsEmptyHint': 'Added entries will bypass the VPN tunnel directly.',
     'noAppsFound': 'No apps match your search.',
     'tagline': 'Privacy, precision-engineered.',
+    'configLabel': 'Config',
   },
   'fa': {
     'appTitle': 'Veloce VPN',
@@ -314,6 +315,7 @@ const Map<String, Map<String, String>> _strings = {
     'ipExclusionsEmptyHint': 'موارد اضافه‌شده مستقیماً از تونل VPN عبور می‌کنند.',
     'noAppsFound': 'برنامه‌ای با جستجوی شما پیدا نشد.',
     'tagline': 'حریم خصوصی، با دقت مهندسی‌شده.',
+    'configLabel': 'کانفیگ',
   },
   'fr': {
     'appTitle': 'Veloce VPN',
@@ -466,6 +468,7 @@ const Map<String, Map<String, String>> _strings = {
     'ipExclusionsEmptyHint': 'Les entrées ajoutées contournent directement le tunnel VPN.',
     'noAppsFound': 'Aucune application ne correspond à votre recherche.',
     'tagline': 'La confidentialité, précisément conçue.',
+    'configLabel': 'Configuration',
   },
   'zh': {
     'appTitle': 'Veloce VPN',
@@ -608,6 +611,7 @@ const Map<String, Map<String, String>> _strings = {
     'ipExclusionsEmptyHint': '添加的条目将直接绕过 VPN 隧道。',
     'noAppsFound': '没有匹配的应用。',
     'tagline': '隐私，精密设计。',
+    'configLabel': '配置',
   },
   'ru': {
     'appTitle': 'Veloce VPN',
@@ -759,6 +763,7 @@ const Map<String, Map<String, String>> _strings = {
     'ipExclusionsEmptyHint': 'Добавленные адреса будут обходить VPN-туннель напрямую.',
     'noAppsFound': 'Нет приложений по вашему запросу.',
     'tagline': 'Приватность, рассчитанная с точностью.',
+    'configLabel': 'Конфиг',
   },
 };
 

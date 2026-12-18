@@ -141,6 +141,7 @@ class _MyServersScreenState extends State<MyServersScreen> {
       country: 'Custom',
       city: server.name,
       countryCode: 'xx',
+      protocol: server.protocol.label,
     );
     final split = context.read<SplitTunnelingController>();
     final ok = await vpn.switchLocation(meta, split);
