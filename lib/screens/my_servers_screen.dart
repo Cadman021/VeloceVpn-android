@@ -10,6 +10,8 @@ import '../services/share_link_parser.dart';
 import '../theme/app_theme.dart';
 import '../theme/i18n.dart';
 import '../theme/theme_controller.dart';
+import '../widgets/ms_icon.dart';
+import '../widgets/veloce_widgets.dart';
 
 /// Manage user-supplied servers (share links or a subscription).
 class MyServersScreen extends StatefulWidget {
@@ -112,8 +114,8 @@ class _MyServersScreenState extends State<MyServersScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(message, style: TextStyle(color: colors.text)),
-          backgroundColor: colors.bgElevated,
+          content: Text(message, style: AppText.bodyMd(colors.text)),
+          backgroundColor: colors.surfaceContainerHigh,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -169,27 +171,31 @@ class _MyServersScreenState extends State<MyServersScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: colors.bgElevated,
+        backgroundColor: colors.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          side: BorderSide(color: colors.border),
+        ),
         title: Text(
           t.t('deleteServerTitle'),
-          style: TextStyle(color: colors.text, fontSize: 17),
+          style: AppText.headlineMd(colors.text).copyWith(fontSize: 18),
         ),
         content: Text(
           '${server.name}\n${t.t('deleteServerMessage')}',
-          style: TextStyle(color: colors.textSecondary, fontSize: 13),
+          style: AppText.bodyMd(colors.textSecondary).copyWith(fontSize: 13),
         ),
         actions: [
-          TextButton(
+          VOutlineButton(
+            label: t.t('cancel'),
+            expand: false,
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              t.t('cancel'),
-              style: TextStyle(color: colors.textSecondary),
-            ),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: colors.danger),
+          VPrimaryButton(
+            label: t.t('delete'),
+            icon: Ms.delete,
+            expand: false,
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(t.t('delete')),
           ),
         ],
       ),
@@ -210,51 +216,76 @@ class _MyServersScreenState extends State<MyServersScreen> {
 
     return Scaffold(
       backgroundColor: colors.bg,
-      appBar: AppBar(
-        backgroundColor: colors.bg,
-        elevation: 0,
-        titleSpacing: 0,
-        title: Row(
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.dns_outlined, color: colors.text, size: 20),
-            const SizedBox(width: 8),
-            Text(
-              t.t('myServers'),
-              style: TextStyle(
-                color: colors.text,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
+              child: VPageHeader(
+                title: t.t('myServers'),
+                leadingIcon: Ms.dns,
+                actions: [
+                  VIconButton(
+                    icon: Ms.add,
+                    tooltip: t.t('addServer'),
+                    onPressed: _busy ? null : _showAddDialog,
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: t.t('addServer'),
-            onPressed: _busy ? null : _showAddDialog,
-            icon: Icon(Icons.add, color: colors.text),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Column(
-              children: [
-                if (_busy) LinearProgressIndicator(minHeight: 2),
-                Expanded(
-                  child: servers.isEmpty
-                      ? _buildEmpty(colors, t)
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          itemCount: servers.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) =>
-                              _buildTile(servers[index], vpn, colors, t),
-                        ),
+            if (_busy)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadii.full),
+                  child: LinearProgressIndicator(
+                    minHeight: 2,
+                    color: colors.primaryContainer,
+                    backgroundColor: colors.surfaceContainerHighest,
+                  ),
                 ),
-              ],
+              ),
+            Expanded(
+              child: servers.isEmpty
+                  ? _buildEmpty(colors, t)
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  t.t('importedConfigs'),
+                                  style: AppText.labelSm(colors.textSecondary),
+                                ),
+                              ),
+                              Text(
+                                '${servers.length} ${servers.length == 1 ? t.t('serverSingular') : t.t('serverPlural')}',
+                                style: AppText.monoSm(colors.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        for (var i = 0; i < servers.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          _buildTile(servers[i], vpn, colors, t),
+                        ],
+                      ],
+                    ),
             ),
+            if (servers.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                child: VPrimaryButton(
+                  label: t.t('addServerOrSubscription'),
+                  icon: Ms.add,
+                  onPressed: _busy ? null : _showAddDialog,
+                ),
+              ),
           ],
         ),
       ),
@@ -262,33 +293,54 @@ class _MyServersScreenState extends State<MyServersScreen> {
   }
 
   Widget _buildEmpty(AppColors colors, I18n t) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.dns_outlined, size: 56, color: colors.textMuted),
-            const SizedBox(height: 16),
-            Text(
-              t.t('noCustomServers'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textSecondary, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              t.t('myServersDesc'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textMuted, fontSize: 11),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: colors.accent),
-              onPressed: _showAddDialog,
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(t.t('addServer')),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+      child: Center(
+        child: VEmptyPanel(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: colors.border),
+                ),
+                child: Center(child: MsIcon(Ms.dns, size: 26, color: colors.textSecondary)),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                t.t('noCustomServersTitle'),
+                textAlign: TextAlign.center,
+                style: AppText.titleMd(colors.text),
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 300),
+                child: Text(
+                  t.t('noCustomServers'),
+                  textAlign: TextAlign.center,
+                  style: AppText.bodyMd(colors.textSecondary),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t.t('myServersDesc'),
+                textAlign: TextAlign.center,
+                style: AppText.bodySm(colors.textSecondary),
+              ),
+              const SizedBox(height: 20),
+              VPrimaryButton(
+                label: t.t('addServer'),
+                icon: Ms.add,
+                expand: false,
+                onPressed: _showAddDialog,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -307,128 +359,114 @@ class _MyServersScreenState extends State<MyServersScreen> {
     final ping = _pings[server.id];
     final testing = _testing.contains(server.id);
 
-    return Material(
-      color: colors.bgElevated,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _select(server),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  server.protocol.label,
-                  style: TextStyle(
-                    color: colors.accent,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return VCard(
+      onTap: () => _select(server),
+      borderColor: active ? colors.tertiary.withValues(alpha: 0.6) : colors.border,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          VBadge(server.protocol.label, color: selected ? colors.primary : colors.textSecondary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            server.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.text,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (selected) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.check_circle,
-                            size: 13,
-                            color: colors.accent,
-                          ),
-                        ],
-                        if (active) ...[
-                          const SizedBox(width: 4),
-                          Text(
-                            t.t('active'),
-                            style: TextStyle(
-                              color: colors.success,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${server.host}:${server.port}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
+                    Flexible(
+                      child: Text(
+                        server.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.titleMd(selected ? colors.primary : colors.text),
                       ),
                     ),
+                    if (active) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: colors.tertiary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                          border: Border.all(color: colors.tertiary.withValues(alpha: 0.45)),
+                        ),
+                        child: Text(
+                          t.t('active'),
+                          style: AppText.labelSm(colors.tertiary).copyWith(fontSize: 10),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => _test(server),
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: testing
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colors.accent,
-                          ),
-                        )
-                      : Text(
-                          ping == null ? '—' : '${ping}ms',
-                          style: TextStyle(
-                            color: ping == null
-                                ? colors.textMuted
-                                : ping < 700
-                                ? colors.success
-                                : ping < 1000
-                                ? colors.warning
-                                : colors.danger,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                const SizedBox(height: 4),
+                Text(
+                  '${server.host}:${server.port}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.monoSm(colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (ping != null && !testing)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: Text(
+                '$ping ms',
+                style: AppText.monoSm(
+                  ping < 700
+                      ? colors.tertiary
+                      : ping < 1000
+                          ? colors.secondary
+                          : colors.error,
                 ),
               ),
-              IconButton(
-                tooltip: t.t('delete'),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _delete(server),
-                icon: Icon(
-                  Icons.delete_outline,
-                  size: 18,
-                  color: colors.textMuted,
-                ),
-              ),
-            ],
+            ),
+          _tileIcon(
+            colors,
+            testing ? null : Ms.speed,
+            tooltip: t.t('pingServer'),
+            color: colors.textSecondary,
+            loading: testing,
+            onTap: () => _test(server),
+          ),
+          _tileIcon(
+            colors,
+            Ms.delete,
+            tooltip: t.t('delete'),
+            color: colors.textSecondary,
+            onTap: () => _delete(server),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tileIcon(
+    AppColors colors,
+    IconData? icon, {
+    required String tooltip,
+    required Color color,
+    VoidCallback? onTap,
+    bool loading = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Center(
+            child: loading
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
+                  )
+                : MsIcon(icon!, size: 18, color: color),
           ),
         ),
       ),
@@ -470,68 +508,66 @@ class _AddServerDialogState extends State<_AddServerDialog> {
   Widget build(BuildContext context) {
     final colors = widget.colors;
     final t = widget.t;
+    final isSubscription = _controller.text.trim().toLowerCase().startsWith('http');
     return AlertDialog(
-      backgroundColor: colors.bgElevated,
+      backgroundColor: colors.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        side: BorderSide(color: colors.border),
+      ),
       title: Text(
         t.t('addServer'),
-        style: TextStyle(color: colors.text, fontSize: 18),
+        style: AppText.headlineMd(colors.text).copyWith(fontSize: 18),
       ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
+            VInput(
               controller: _controller,
               autofocus: true,
               minLines: 3,
               maxLines: 6,
+              hint: t.t('addServerHint'),
               onChanged: (_) => setState(() {}),
-              style: TextStyle(color: colors.text, fontSize: 13),
-              decoration: InputDecoration(
-                hintText: t.t('addServerHint'),
-                hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-                filled: true,
-                fillColor: colors.bgElevated2,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-              ),
             ),
             const SizedBox(height: 8),
             Text(
               t.t('addServerHelp'),
-              style: TextStyle(color: colors.textSecondary, fontSize: 11),
+              style: AppText.bodySm(colors.textSecondary),
             ),
             const SizedBox(height: 12),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
                 onPressed: _paste,
-                icon: const Icon(Icons.content_paste, size: 16),
-                label: Text(t.t('pasteFromClipboard')),
+                icon: MsIcon(Ms.contentPaste, size: 16, color: colors.primary),
+                label: Text(t.t('pasteFromClipboard'), style: AppText.labelSm(colors.primary)),
+                style: TextButton.styleFrom(
+                  backgroundColor: colors.surfaceContainerHigh,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.full),
+                    side: BorderSide(color: colors.border),
+                  ),
+                ),
               ),
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(
+        VOutlineButton(
+          label: t.t('cancel'),
+          expand: false,
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(
-            t.t('cancel'),
-            style: TextStyle(color: colors.textSecondary),
-          ),
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: colors.accent),
+        VPrimaryButton(
+          label: isSubscription ? t.t('importSubscription') : t.t('add'),
+          expand: false,
           onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: Text(
-            _controller.text.trim().toLowerCase().startsWith('http')
-                ? t.t('importSubscription')
-                : t.t('add'),
-          ),
         ),
       ],
     );

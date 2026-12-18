@@ -29,6 +29,30 @@ flutter:
   assets:
     - assets/images/logo.png
     - assets/licenses/AGPL-3.0.txt
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-600.ttf
+          weight: 600
+        - asset: assets/fonts/Outfit-700.ttf
+          weight: 700
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist-400.ttf
+          weight: 400
+        - asset: assets/fonts/Geist-500.ttf
+          weight: 500
+        - asset: assets/fonts/Geist-600.ttf
+          weight: 600
+    - family: Geist Mono
+      fonts:
+        - asset: assets/fonts/GeistMono-500.ttf
+          weight: 500
+    # A single static weight keeps the icon tree-shaker happy (it rejects
+    # families with multiple font files); size/color come from MsIcon.
+    - family: MaterialSymbolsOutlined
+      fonts:
+        - asset: assets/fonts/MaterialSymbolsOutlined-400.ttf
 
 flutter_launcher_icons:
   android: "ic_launcher_veloce"

@@ -16,6 +16,7 @@ import 'package:veloce_vpn/services/custom_server.dart';
 import 'package:veloce_vpn/services/models.dart';
 import 'package:veloce_vpn/theme/i18n.dart';
 import 'package:veloce_vpn/theme/theme_controller.dart';
+import 'package:veloce_vpn/widgets/ms_icon.dart';
 
 class _Api extends ApiService {
   @override
@@ -240,7 +241,8 @@ void main() {
 
     await show(tester, const HomeScreen());
 
-    expect(find.text('France - Paris'), findsOneWidget);
+    // Veloce Carbon home shows the active location as "Country · City".
+    expect(find.text('France · Paris'), findsOneWidget);
     expect(find.text('Next connection: Germany - Berlin'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -364,7 +366,9 @@ void main() {
     await show(tester, const MyServersScreen());
     await tester.tap(find.text('Add server').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.content_paste));
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is MsIcon && w.data == Ms.contentPaste),
+    );
     await tester.pump();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

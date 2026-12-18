@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/update_service.dart';
+import '../theme/app_theme.dart';
 import '../theme/i18n.dart';
-import '../theme/theme_controller.dart';
+import 'ms_icon.dart';
+import 'veloce_widgets.dart';
 
 class UpdateBanner extends StatelessWidget {
   const UpdateBanner({
@@ -22,15 +24,15 @@ class UpdateBanner extends StatelessWidget {
     try {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!ok && context.mounted) {
-        final colors = context.read<ThemeController>().colors;
+        final colors = appColorsOf(context);
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(
             content: Text(
               release.htmlUrl,
-              style: TextStyle(color: colors.text, fontSize: 12),
+              style: AppText.bodySm(colors.text),
             ),
-            backgroundColor: colors.bgElevated,
+            backgroundColor: colors.surfaceContainerHigh,
             behavior: SnackBarBehavior.floating,
           ));
       }
@@ -41,16 +43,15 @@ class UpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.watch<ThemeController>().colors;
+    final colors = appColorsOf(context);
     final t = context.watch<I18n>();
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 10),
       decoration: BoxDecoration(
-        color: colors.bgElevated2,
-        border: Border.all(color: colors.accent.withValues(alpha: 0.55)),
-        borderRadius: BorderRadius.circular(14),
+        color: colors.surfaceContainer,
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -58,28 +59,24 @@ class UpdateBanner extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.system_update_alt_rounded,
-                  color: colors.accent, size: 22),
-              const SizedBox(width: 10),
+              VIconTile(
+                icon: Ms.systemUpdateAlt,
+                foreground: colors.primary,
+                size: 36,
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       t.t('updateAvailable'),
-                      style: TextStyle(
-                        color: colors.text,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppText.titleMd(colors.text).copyWith(fontSize: 14),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'v${release.version}',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
-                      ),
+                      style: AppText.monoSm(colors.secondary),
                     ),
                   ],
                 ),
@@ -87,29 +84,26 @@ class UpdateBanner extends StatelessWidget {
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: t.t('later'),
-                icon: Icon(Icons.close_rounded,
-                    color: colors.textMuted, size: 18),
+                icon: MsIcon(Ms.close, size: 18, color: colors.textMuted),
                 onPressed: onDismiss,
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
+              VOutlineButton(
+                label: t.t('later'),
+                expand: false,
                 onPressed: onDismiss,
-                child: Text(t.t('later')),
               ),
-              const SizedBox(width: 4),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.accent,
-                  foregroundColor: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                ),
+              const SizedBox(width: 8),
+              VPrimaryButton(
+                label: t.t('updateNow'),
+                expand: false,
+                icon: Ms.download,
                 onPressed: () => _openRelease(context),
-                child: Text(t.t('updateNow')),
               ),
             ],
           ),

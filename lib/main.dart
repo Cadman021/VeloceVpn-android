@@ -84,11 +84,21 @@ class VeloceApp extends StatelessWidget {
             supportedLocales:
                 kLanguages.map((l) => Locale(l.code)).toList(growable: false),
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            // MaterialApp installs its own Directionality from the locale
-            // above; wrapping it from outside the app is not enough.
+            // MaterialApp installs its own Directionality/DefaultTextStyle from
+            // the locale above; wrapping it from outside the app is not enough.
+            // The default text style uses Geist so plain Text widgets get the
+            // bundled UI font (MaterialApp's fallback style is monospace red).
             builder: (context, child) => Directionality(
               textDirection: lang.dir,
-              child: child ?? const SizedBox.shrink(),
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  fontFamily: AppText.body,
+                  fontFamilyFallback: const ['Roboto', 'sans-serif'],
+                  color: theme.colors.text,
+                  decoration: TextDecoration.none,
+                ),
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
             home: home ?? const SplashScreen(),
           );

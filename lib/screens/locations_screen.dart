@@ -8,6 +8,8 @@ import '../theme/app_theme.dart';
 import '../theme/i18n.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/country_flag.dart';
+import '../widgets/ms_icon.dart';
+import '../widgets/veloce_widgets.dart';
 import 'my_servers_screen.dart';
 
 enum LocationTab { locations, favorite, recent }
@@ -110,7 +112,6 @@ class _LocationsScreenState extends State<LocationsScreen> {
   void _showVpnError() {
     if (!mounted || vpn.lastErrorKind == null) return;
     final t = context.read<I18n>();
-    final colors = context.read<ThemeController>().colors;
     final message = switch (vpn.lastErrorKind!) {
       VpnErrorKind.configFailed => t.t('errConfigFailed'),
       VpnErrorKind.adblockFailed => t.t('errAdblockConfig'),
@@ -122,12 +123,18 @@ class _LocationsScreenState extends State<LocationsScreen> {
       VpnErrorKind.unknown => t.t('errUnknown'),
     };
     vpn.clearError();
+    _snack(message);
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    final colors = context.read<ThemeController>().colors;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(message, style: TextStyle(color: colors.text)),
-          backgroundColor: colors.bgElevated,
+          content: Text(message, style: AppText.bodyMd(colors.text)),
+          backgroundColor: colors.surfaceContainerHigh,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -139,23 +146,13 @@ class _LocationsScreenState extends State<LocationsScreen> {
       _select(best);
       return;
     }
-    final t = context.read<I18n>();
-    final colors = context.read<ThemeController>().colors;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(t.t('pingFirst'), style: TextStyle(color: colors.text)),
-          backgroundColor: colors.bgElevated,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    _snack(context.read<I18n>().t('pingFirst'));
   }
 
   Color _getPingColor(int ping, AppColors colors) {
-    if (ping < 700) return colors.success;
-    if (ping < 1000) return colors.warning;
-    return colors.danger;
+    if (ping < 700) return colors.tertiary;
+    if (ping < 1000) return colors.secondary;
+    return colors.error;
   }
 
   List<CountryGroup> get _filteredGroups {
@@ -194,142 +191,71 @@ class _LocationsScreenState extends State<LocationsScreen> {
 
     return Scaffold(
       backgroundColor: colors.bg,
-      appBar: AppBar(
-        backgroundColor: colors.bg,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.close, size: 24),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Row(
-          children: [
-            const Icon(Icons.language, size: 20),
-            const SizedBox(width: 8),
-            Text(
-              t.t('location'),
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: t.t('myServers'),
-            icon: Icon(Icons.dns_outlined, color: colors.textSecondary),
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const MyServersScreen())),
-          ),
-          IconButton(
-            tooltip: t.t('pingAll'),
-            icon: _isTestingBatch
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Icon(Icons.bolt, color: colors.accent3),
-            onPressed: vpn.cachedLocations.isEmpty ? null : _testAllPings,
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
-          children: [
-            // ── تب‌های سه‌گانه (Locations / Favorite / Recent) ───────────
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: colors.bgElevated,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(
-                children: [
-                  _buildTabPill(
-                    LocationTab.locations,
-                    t.t('locations'),
-                    colors,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VPageHeader(
+                title: t.t('location'),
+                leadingIcon: Ms.public,
+                closeIcon: Ms.close,
+                actions: [
+                  VIconButton(
+                    icon: Ms.dns,
+                    tooltip: t.t('myServers'),
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push(MaterialPageRoute(builder: (_) => const MyServersScreen())),
                   ),
-                  _buildTabPill(LocationTab.favorite, t.t('favorite'), colors),
-                  _buildTabPill(LocationTab.recent, t.t('recent'), colors),
+                  VIconButton(
+                    icon: _isTestingBatch ? Ms.refresh : Ms.bolt,
+                    color: _isTestingBatch ? colors.textSecondary : colors.secondary,
+                    tooltip: t.t('pingAll'),
+                    onPressed: vpn.cachedLocations.isEmpty ? null : _testAllPings,
+                  ),
                 ],
               ),
-            ),
-
-            if (vpn.usingCachedLocations)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.bgElevated2,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: colors.warning.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.cloud_off, size: 16, color: colors.warning),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        t.t('staleData'),
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _retryLoad,
-                      child: Text(t.t('retry')),
-                    ),
-                  ],
-                ),
+              const SizedBox(height: 16),
+              VSegmentedTabs<LocationTab>(
+                values: const [LocationTab.locations, LocationTab.favorite, LocationTab.recent],
+                labels: [t.t('locations'), t.t('favorite'), t.t('recent')],
+                selected: _activeTab,
+                onChanged: (tab) => setState(() => _activeTab = tab),
               ),
-
-            // ── فیلد جستجو ─────────────────────────────────────────────
-            if (_activeTab == LocationTab.locations)
-              Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 10),
-                child: TextField(
-                  style: TextStyle(color: colors.text, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: t.t('searchPlaceholder'),
-                    hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-                    filled: true,
-                    fillColor: colors.bgElevated,
-                    prefixIcon: Icon(
-                      Icons.search,
-                      color: colors.textSecondary,
-                      size: 20,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
+              if (vpn.usingCachedLocations) ...[
+                const SizedBox(height: 12),
+                VNoticeStrip(
+                  icon: Ms.cloudOff,
+                  color: colors.warning,
+                  message: t.t('staleData'),
+                  action: InkWell(
+                    onTap: _retryLoad,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: Text(t.t('retry'), style: AppText.labelSm(colors.primary)),
                     ),
                   ),
+                ),
+              ],
+              if (_activeTab == LocationTab.locations) ...[
+                const SizedBox(height: 16),
+                VSearchField(
+                  hint: t.t('searchPlaceholder'),
                   onChanged: (v) => setState(() => _search = v),
                 ),
+              ],
+              const SizedBox(height: 16),
+              Expanded(
+                child: vpn.loadFailed
+                    ? _buildLoadError(colors, t)
+                    : (vpn.isLoadingLocations && vpn.cachedLocations.isEmpty)
+                        ? Center(child: CircularProgressIndicator(color: colors.primary))
+                        : _buildTabContent(colors, t),
               ),
-
-            // ── محتوای اصلی تب‌ها ───────────────────────────────────────
-            Expanded(
-              child: vpn.loadFailed
-                  ? _buildLoadError(colors, t)
-                  : (vpn.isLoadingLocations && vpn.cachedLocations.isEmpty)
-                  ? Center(
-                      child: CircularProgressIndicator(color: colors.accent),
-                    )
-                  : _buildTabContent(colors, t),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -337,45 +263,26 @@ class _LocationsScreenState extends State<LocationsScreen> {
 
   Widget _buildLoadError(AppColors colors, I18n t) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            t.t('loadError'),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: colors.danger),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: _retryLoad,
-            icon: const Icon(Icons.refresh),
-            label: Text(t.t('retry')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTabPill(LocationTab tab, String title, AppColors colors) {
-    final active = _activeTab == tab;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _activeTab = tab),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: active ? colors.bgElevated2 : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: active ? FontWeight.bold : FontWeight.normal,
-              color: active ? colors.text : colors.textSecondary,
+      child: VCard(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MsIcon(Ms.cloudOff, size: 28, color: colors.error),
+            const SizedBox(height: 12),
+            Text(
+              t.t('loadError'),
+              textAlign: TextAlign.center,
+              style: AppText.bodyMd(colors.textSecondary),
             ),
-          ),
+            const SizedBox(height: 16),
+            VPrimaryButton(
+              label: t.t('retry'),
+              icon: Ms.refresh,
+              expand: false,
+              onPressed: _retryLoad,
+            ),
+          ],
         ),
       ),
     );
@@ -384,40 +291,35 @@ class _LocationsScreenState extends State<LocationsScreen> {
   Widget _buildTabContent(AppColors colors, I18n t) {
     switch (_activeTab) {
       case LocationTab.locations:
+        final groups = _filteredGroups;
         return ListView(
+          padding: const EdgeInsets.only(bottom: 24),
           children: [
             _buildOptimalCard(colors, t),
-            const SizedBox(height: 10),
-            ..._filteredGroups.map(
-              (country) => _buildCountryAccordion(country, colors, t),
-            ),
+            const SizedBox(height: 12),
+            for (var i = 0; i < groups.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _buildCountryAccordion(groups[i], colors, t),
+            ],
           ],
         );
       case LocationTab.favorite:
         final favs = _favoriteLocations;
-        if (favs.isEmpty) {
-          return Center(
-            child: Text(
-              t.t('noFavorites'),
-              style: TextStyle(color: colors.textSecondary),
-            ),
-          );
-        }
-        return ListView.builder(
+        if (favs.isEmpty) return _buildEmptyTab(colors, t.t('noFavorites'), Ms.star);
+        return ListView.separated(
+          padding: const EdgeInsets.only(bottom: 24),
           itemCount: favs.length,
-          itemBuilder: (_, i) => _buildLocationTile(favs[i], colors, t),
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemBuilder: (_, i) => _buildLocationCard(favs[i], colors, t),
         );
       case LocationTab.recent:
         if (vpn.recentLocations.isEmpty) {
-          return Center(
-            child: Text(
-              t.t('noRecents'),
-              style: TextStyle(color: colors.textSecondary),
-            ),
-          );
+          return _buildEmptyTab(colors, t.t('noRecents'), Ms.speed);
         }
-        return ListView.builder(
+        return ListView.separated(
+          padding: const EdgeInsets.only(bottom: 24),
           itemCount: vpn.recentLocations.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (_, i) {
             final rec = vpn.recentLocations[i];
             final matched = vpn.cachedLocations
@@ -431,252 +333,381 @@ class _LocationsScreenState extends State<LocationsScreen> {
                     countryCode: rec.countryCode,
                   ),
                 );
-            return _buildLocationTile(matched, colors, t);
+            return _buildLocationCard(matched, colors, t);
           },
         );
     }
   }
 
-  // ── کارت بهترین لوکیشن (Optimal) ─────────────────────────────────────────
-  Widget _buildOptimalCard(AppColors colors, I18n t) {
-    final best = vpn.getOptimalLocation();
-    final isSelected =
-        vpn.selectedMeta != null &&
-        best != null &&
-        vpn.selectedMeta!.id == best.id;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        color: colors.bgElevated,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isSelected ? colors.accent : colors.border),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: ListTile(
-          leading: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: colors.accent.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.flash_on, color: colors.accent, size: 20),
-          ),
-          title: Row(
-            children: [
-              Text(
-                t.t('optimalLocation'),
-                style: TextStyle(
-                  color: colors.text,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+  Widget _buildEmptyTab(AppColors colors, String message, IconData icon) {
+    return Center(
+      child: VEmptyPanel(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                shape: BoxShape.circle,
+                border: Border.all(color: colors.border),
               ),
-              if (vpn.connectedMeta != null &&
-                  vpn.status == ConnStatus.connected &&
-                  vpn.connectedMeta!.id == best?.id) ...[
-                const SizedBox(width: 8),
-                _buildActiveBadge(colors, t),
-              ],
-            ],
-          ),
-          subtitle: Text(
-            best != null
-                ? '${best.country} - ${best.city} (${best.ping} ms)'
-                : t.t('fastestServer'),
-            style: TextStyle(color: colors.textSecondary, fontSize: 11),
-          ),
-          onTap: _selectOptimal,
+              child: Center(child: MsIcon(icon, size: 22, color: colors.textSecondary)),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppText.bodyMd(colors.textSecondary),
+            ),
+          ],
         ),
       ),
     );
   }
 
+  // ── کارت بهترین لوکیشن (Optimal) ─────────────────────────────────────────
+  Widget _buildOptimalCard(AppColors colors, I18n t) {
+    final best = vpn.getOptimalLocation();
+    final isSelected = vpn.selectedMeta != null && best != null && vpn.selectedMeta!.id == best.id;
+    final isActive =
+        vpn.status == ConnStatus.connected && vpn.connectedMeta != null && best != null && vpn.connectedMeta!.id == best.id;
+
+    return VCard(
+      color: colors.surfaceContainer,
+      onTap: _selectOptimal,
+      child: Row(
+        children: [
+          VIconTile(icon: Ms.bolt, foreground: colors.secondary, size: 36),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        t.t('optimalLocation'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.titleMd(colors.text),
+                      ),
+                    ),
+                    if (isActive) ...[
+                      const SizedBox(width: 8),
+                      _buildActiveBadge(colors, t),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  best != null ? '${best.country} · ${best.city}' : t.t('fastestServer'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.bodySm(colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          if (best?.ping != null) ...[
+            const SizedBox(width: 12),
+            Text(
+              '${best!.ping} ms',
+              style: AppText.monoSm(_getPingColor(best.ping!, colors)),
+            ),
+          ] else if (isSelected) ...[
+            const SizedBox(width: 12),
+            MsIcon(Ms.check, size: 16, color: colors.primary),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ── آکاردئون هر کشور ────────────────────────────────────────────────────
-  Widget _buildCountryAccordion(
-    CountryGroup country,
-    AppColors colors,
-    I18n t,
-  ) {
+  Widget _buildCountryAccordion(CountryGroup country, AppColors colors, I18n t) {
     final isOpen = _openCountry == country.countryCode;
     final hasActiveServer =
         vpn.status == ConnStatus.connected &&
         vpn.connectedMeta != null &&
         country.locations.any((l) => vpn.connectedMeta!.id == l.id);
+    final count = country.locations.length;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: colors.bgElevated,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: hasActiveServer
-              ? colors.accent.withValues(alpha: 0.5)
-              : colors.border,
-        ),
-      ),
+    return VCard(
+      padding: EdgeInsets.zero,
+      clip: false,
+      borderColor: hasActiveServer ? colors.tertiary.withValues(alpha: 0.6) : colors.border,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Material(
             color: Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            child: ListTile(
-              leading: CountryFlag(countryCode: country.countryCode),
-              title: Row(
-                children: [
-                  Text(
-                    country.countryName,
-                    style: TextStyle(
-                      color: colors.text,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+            child: InkWell(
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+              onTap: () => setState(() => _openCountry = isOpen ? null : country.countryCode),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    CountryFlag(countryCode: country.countryCode, width: 32, height: 24),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  country.countryName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.titleMd(colors.text),
+                                ),
+                              ),
+                              if (hasActiveServer && !isOpen) ...[
+                                const SizedBox(width: 8),
+                                _buildActiveBadge(colors, t),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$count ${count == 1 ? t.t('locationSingular') : t.t('serversCount')}',
+                            style: AppText.bodySm(colors.textSecondary),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (hasActiveServer && !isOpen) ...[
-                    const SizedBox(width: 8),
-                    _buildActiveBadge(colors, t),
+                    const SizedBox(width: 12),
+                    MsIcon(isOpen ? Ms.expandLess : Ms.expandMore, size: 18, color: colors.textSecondary),
                   ],
-                ],
-              ),
-              subtitle: Text(
-                '${country.locations.length} ${t.t('serversCount')}',
-                style: TextStyle(color: colors.textSecondary, fontSize: 11),
-              ),
-              trailing: Icon(
-                isOpen ? Icons.expand_less : Icons.expand_more,
-                color: colors.textSecondary,
-              ),
-              onTap: () => setState(
-                () => _openCountry = isOpen ? null : country.countryCode,
+                ),
               ),
             ),
           ),
           if (isOpen)
-            ...country.locations.map(
-              (loc) => _buildLocationTile(loc, colors, t, inAccordion: true),
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: colors.cardInset,
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(AppRadii.lg)),
+                border: Border(top: BorderSide(color: colors.border)),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < country.locations.length; i++) ...[
+                    if (i > 0) Container(height: 1, color: colors.border),
+                    _buildLocationRow(country.locations[i], colors, t),
+                  ],
+                ],
+              ),
             ),
         ],
       ),
     );
   }
 
-  // ── سطر هر شهر و سرور ────────────────────────────────────────────────────
-  Widget _buildLocationTile(
-    CityLocation loc,
-    AppColors colors,
-    I18n t, {
-    bool inAccordion = false,
-  }) {
+  /// Server row inside an expanded country (design: dot, city, latency, star).
+  Widget _buildLocationRow(CityLocation loc, AppColors colors, I18n t) {
     final isSelected = vpn.selectedMeta?.id == loc.id;
-    final isActive =
-        vpn.status == ConnStatus.connected && vpn.connectedMeta?.id == loc.id;
+    final isActive = vpn.status == ConnStatus.connected && vpn.connectedMeta?.id == loc.id;
     final isFav = vpn.favoriteIds.contains(loc.id);
     final isTesting = _testingIds.contains(loc.id);
+    final pingColor = loc.ping != null ? _getPingColor(loc.ping!, colors) : colors.textMuted;
 
-    return Material(
-      color: Colors.transparent,
-      child: ListTile(
-        contentPadding: EdgeInsets.only(left: inAccordion ? 28 : 16, right: 14),
-        leading: CountryFlag(
-          countryCode: loc.countryCode,
-          width: 22,
-          height: 16,
-        ),
-        title: Row(
-          children: [
-            Text(
-              loc.city,
-              style: TextStyle(
-                color: isSelected ? colors.accent : colors.text,
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-              ),
-            ),
-            if (isActive) ...[
-              const SizedBox(width: 8),
-              _buildActiveBadge(colors, t),
-            ],
-          ],
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isTesting)
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else if (loc.unreachable)
-              Text(
-                t.t('timeout'),
-                style: TextStyle(
-                  color: colors.danger,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+    final dotColor = isActive
+        ? colors.tertiary
+        : isSelected
+            ? colors.primaryContainer
+            : loc.unreachable
+                ? colors.error
+                : loc.ping != null
+                    ? pingColor
+                    : colors.textMuted;
+
+    return Opacity(
+      opacity: loc.unreachable ? 0.7 : 1,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _select(loc),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
                 ),
-              )
-            else if (loc.ping != null)
-              Row(
-                children: [
-                  Icon(
-                    Icons.wifi,
-                    size: 14,
-                    color: _getPingColor(loc.ping!, colors),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    loc.city,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.bodyMd(isSelected ? colors.primary : colors.text),
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${loc.ping} ms',
-                    style: TextStyle(
-                      color: _getPingColor(loc.ping!, colors),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
+                ),
+                const SizedBox(width: 8),
+                if (isTesting)
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: colors.textSecondary),
+                  )
+                else if (loc.unreachable)
+                  Text(t.t('timeout'), style: AppText.monoSm(colors.error))
+                else if (loc.ping != null)
+                  GestureDetector(
+                    onTap: () => _testSinglePing(loc),
+                    behavior: HitTestBehavior.opaque,
+                    child: Text('${loc.ping} ms', style: AppText.monoSm(pingColor)),
+                  )
+                else
+                  InkWell(
+                    onTap: () => _testSinglePing(loc),
+                    borderRadius: BorderRadius.circular(AppRadii.full),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: MsIcon(Ms.speed, size: 16, color: colors.textSecondary),
                     ),
                   ),
-                ],
-              )
-            else
-              IconButton(
-                icon: Icon(Icons.speed, size: 17, color: colors.textSecondary),
-                onPressed: () => _testSinglePing(loc),
-              ),
-            const SizedBox(width: 4),
-            IconButton(
-              icon: Icon(
-                isFav ? Icons.star : Icons.star_border,
-                color: isFav ? Colors.amber : colors.textSecondary,
-                size: 20,
-              ),
-              onPressed: () async {
-                await vpn.toggleFavorite(loc.id);
-                if (mounted) setState(() {});
-              },
+                const SizedBox(width: 12),
+                InkWell(
+                  onTap: () async {
+                    await vpn.toggleFavorite(loc.id);
+                    if (mounted) setState(() {});
+                  },
+                  borderRadius: BorderRadius.circular(AppRadii.full),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: MsIcon(
+                      Ms.star,
+                      size: 16,
+                      color: isFav ? colors.secondary : colors.textSecondary,
+                      fill: isFav,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-        onTap: () => _select(loc),
+      ),
+    );
+  }
+
+  /// Standalone server card for the Favorites/Recent tabs.
+  Widget _buildLocationCard(CityLocation loc, AppColors colors, I18n t) {
+    final isSelected = vpn.selectedMeta?.id == loc.id;
+    final isActive = vpn.status == ConnStatus.connected && vpn.connectedMeta?.id == loc.id;
+    final isFav = vpn.favoriteIds.contains(loc.id);
+    final isTesting = _testingIds.contains(loc.id);
+    final pingColor = loc.ping != null ? _getPingColor(loc.ping!, colors) : colors.textSecondary;
+
+    return VCard(
+      onTap: () => _select(loc),
+      borderColor: isActive ? colors.tertiary.withValues(alpha: 0.6) : colors.border,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          CountryFlag(countryCode: loc.countryCode, width: 32, height: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        loc.city,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.titleMd(isSelected ? colors.primary : colors.text),
+                      ),
+                    ),
+                    if (isActive) ...[
+                      const SizedBox(width: 8),
+                      _buildActiveBadge(colors, t),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  loc.country,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.bodySm(colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (isTesting)
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: colors.textSecondary),
+            )
+          else if (loc.unreachable)
+            Text(t.t('timeout'), style: AppText.monoSm(colors.error))
+          else if (loc.ping != null)
+            GestureDetector(
+              onTap: () => _testSinglePing(loc),
+              behavior: HitTestBehavior.opaque,
+              child: Text('${loc.ping} ms', style: AppText.monoSm(pingColor)),
+            )
+          else
+            InkWell(
+              onTap: () => _testSinglePing(loc),
+              borderRadius: BorderRadius.circular(AppRadii.full),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: MsIcon(Ms.speed, size: 16, color: colors.textSecondary),
+              ),
+            ),
+          const SizedBox(width: 4),
+          InkWell(
+            onTap: () async {
+              await vpn.toggleFavorite(loc.id);
+              if (mounted) setState(() {});
+            },
+            borderRadius: BorderRadius.circular(AppRadii.full),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: MsIcon(
+                Ms.star,
+                size: 16,
+                color: isFav ? colors.secondary : colors.textSecondary,
+                fill: isFav,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildActiveBadge(AppColors colors, I18n t) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: colors.accent.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: colors.accent.withValues(alpha: 0.4)),
+        color: colors.tertiary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(color: colors.tertiary.withValues(alpha: 0.45)),
       ),
       child: Text(
-        t.t('active'),
-        style: TextStyle(
-          color: colors.accent,
-          fontSize: 9,
-          fontWeight: FontWeight.bold,
-        ),
+        t.t('activeShort'),
+        style: AppText.labelSm(colors.tertiary).copyWith(fontSize: 10),
       ),
     );
   }

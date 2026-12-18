@@ -2,7 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/vpn_controller.dart';
+import '../theme/app_theme.dart';
+import '../theme/i18n.dart';
 import '../theme/theme_controller.dart';
+import '../widgets/ms_icon.dart';
 import 'home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -47,6 +50,7 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.watch<ThemeController>().colors;
+    final t = context.watch<I18n>();
 
     return Scaffold(
       backgroundColor: colors.bg,
@@ -54,23 +58,48 @@ class _SplashScreenState extends State<SplashScreen> {
         child: Stack(
           children: [
             Center(
-              child: Image.asset(
-                'assets/images/logo.png',
-                width: 140,
-                height: 140,
-                fit: BoxFit.contain,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 84,
+                    height: 84,
+                    decoration: BoxDecoration(
+                      color: colors.card,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Center(
+                      child: MsIcon(
+                        Ms.shield,
+                        size: 40,
+                        color: colors.primaryContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    t.t('appTitle'),
+                    style: AppText.headlineLg(colors.text),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.t('tagline'),
+                    style: AppText.monoSm(colors.textSecondary),
+                  ),
+                ],
               ),
             ),
             Positioned(
-              bottom: 30,
-              left: 40,
-              right: 40,
+              bottom: 32,
+              left: 24,
+              right: 24,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(AppRadii.full),
                 child: LinearProgressIndicator(
                   minHeight: 3,
                   backgroundColor: colors.border,
-                  valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
+                  valueColor: AlwaysStoppedAnimation<Color>(colors.primaryContainer),
                 ),
               ),
             ),
