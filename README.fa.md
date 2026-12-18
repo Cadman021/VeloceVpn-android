@@ -1,6 +1,6 @@
 # Veloce VPN — اندروید
 
-[English](README.md) | **فارسی**
+[English](README.md) | **فارسی** | [Français](README.fr.md) | [中文](README.zh.md) | [Русский](README.ru.md)
 
 <p align="center">
   <img src="assets/images/logo.png" width="112" alt="نشان Veloce VPN">
@@ -12,13 +12,30 @@ Veloce یک کلاینت VPN متن‌باز برای اندروید است که
 
 ## تصاویر برنامه
 
-تصاویر زیر از اجرای واقعی نسخهٔ توسعه روی گوشی اندرویدی گرفته شده‌اند. تصاویر، نتیجهٔ آزمایش سرعت یا تضمین دسترسی سرورها نیستند.
+تصاویر زیر از اجرای واقعی نسخهٔ توسعه روی گوشی اندرویدی با پوستهٔ تیره گرفته شده‌اند. نوار وضعیت گوشی بریده شده است. نسخهٔ انگلیسی تصاویر در [README انگلیسی](README.md#screenshots) قرار دارد.
 
-<p align="center">
-  <img src="docs/images/home-fa-dark.png" width="250" alt="صفحهٔ اصلی Veloce به زبان فارسی و با پوستهٔ تیره">
-  <img src="docs/images/locations-fa-dark.png" width="250" alt="صفحهٔ انتخاب کشور و سرور در Veloce">
-  <img src="docs/images/settings-fa-dark.png" width="250" alt="تنظیمات فارسی Veloce شامل اتصال خودکار و تونل‌بندی برنامه‌ها">
-</p>
+<table>
+  <tr>
+    <td align="center"><b>صفحهٔ اصلی (قطع)</b></td>
+    <td align="center"><b>صفحهٔ اصلی (متصل)</b></td>
+    <td align="center"><b>لوکیشن‌ها</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/home-fa-dark.png" width="220" alt="صفحهٔ اصلی Veloce به زبان فارسی و با پوستهٔ تیره"></td>
+    <td><img src="docs/images/home-connected-en-dark.png" width="220" alt="صفحهٔ اصلی در حالت متصل"></td>
+    <td><img src="docs/images/locations-fa-dark.png" width="220" alt="صفحهٔ انتخاب کشور و سرور در Veloce"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>تنظیمات</b></td>
+    <td align="center"><b>تونل‌بندی برنامه‌ها</b></td>
+    <td align="center"><b>مستثناها و سرورهای من</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-fa-dark.png" width="220" alt="تنظیمات فارسی Veloce شامل اتصال خودکار و تونل‌بندی برنامه‌ها"></td>
+    <td><img src="docs/images/split-tunneling-en-dark.png" width="220" alt="تونل‌بندی برنامه‌ها"></td>
+    <td><img src="docs/images/ip-exclusions-en-dark.png" width="220" alt="مستثنا کردن IP و دامنه"></td>
+  </tr>
+</table>
 
 ## امکانات
 
@@ -45,6 +62,7 @@ Veloce یک کلاینت VPN متن‌باز برای اندروید است که
 | --- | --- |
 | `app-arm64-v8a-release.apk` | بیشتر گوشی‌های جدید |
 | `app-armeabi-v7a-release.apk` | گوشی‌های قدیمی با پردازندهٔ ۳۲بیتی |
+| `app-release.apk` | نسخهٔ یونیورسال با همهٔ معماری‌ها (arm64، arm32 و شبیه‌ساز x86_64) در یک فایل |
 
 ۳. برای بررسی یکپارچگی فایل، SHA-256 آن را با `SHA256SUMS.txt` همان انتشار مقایسه کنید. در PowerShell می‌توانید از این دستور استفاده کنید:
 

@@ -1,6 +1,6 @@
 # Veloce VPN — Android
 
-**English** | [فارسی](README.fa.md)
+**English** | [فارسی](README.fa.md) | [Français](README.fr.md) | [中文](README.zh.md) | [Русский](README.ru.md)
 
 A lightweight Android VPN client built with Flutter and the [Xray-core](https://github.com/XTLS/Xray-core) native library (via `libXray`). The app downloads a health-checked server list from the Veloce backend or imports your own VLESS/VMess/Trojan/Shadowsocks servers, connects through a local TUN interface, and provides per-app split tunneling, domain/IP exclusions, an ad-block server variant and a Quick Settings tile.
 
@@ -8,13 +8,17 @@ A lightweight Android VPN client built with Flutter and the [Xray-core](https://
 
 ## Screenshots
 
-Captured from the development build on a physical Android device, with the app set to English and the dark theme. The personal system status area is cropped out. See the [Persian README](README.fa.md#تصاویر-برنامه) for Persian RTL screenshots.
+Captured from the development build on a physical Android device with the app set to English and the dark theme. The personal system status area is cropped out.
 
-<p align="center">
-  <img src="docs/images/home-en-dark.png" width="250" alt="Veloce home screen in English">
-  <img src="docs/images/locations-en-dark.png" width="250" alt="Country and server selection in English">
-  <img src="docs/images/settings-en-dark.png" width="250" alt="Veloce settings in English">
-</p>
+| Home (disconnected) | Home (connected) | Locations |
+| --- | --- | --- |
+| <img src="docs/images/home-en-dark.png" width="220" alt="Veloce home screen (disconnected)"> | <img src="docs/images/home-connected-en-dark.png" width="220" alt="Veloce home screen (connected)"> | <img src="docs/images/locations-en-dark.png" width="220" alt="Country and server selection"> |
+
+| Settings | Split tunneling | IP & Hostname Exclusions | My Servers |
+| --- | --- | --- | --- |
+| <img src="docs/images/settings-en-dark.png" width="200" alt="Veloce settings"> | <img src="docs/images/split-tunneling-en-dark.png" width="200" alt="Split tunneling"> | <img src="docs/images/ip-exclusions-en-dark.png" width="200" alt="IP and hostname exclusions"> | <img src="docs/images/my-servers-en-dark.png" width="200" alt="My Servers empty state"> |
+
+Persian RTL screenshots are in the [Persian README](README.fa.md#تصاویر-برنامه). All screenshots are available under [`docs/images/`](docs/images/).
 
 ---
 
@@ -46,6 +50,7 @@ Captured from the development build on a physical Android device, with the app s
 2. Download the APK that matches your device:
    - `app-arm64-v8a-release.apk` — almost all Android phones from ~2017 onwards
    - `app-armeabi-v7a-release.apk` — older 32-bit devices
+   - `app-release.apk` — universal APK for all ABIs (arm64, arm32 and x86_64 emulators) in one file
 3. Compare the SHA-256 hash with `SHA256SUMS.txt` from the same release.
 4. Allow installation from your browser/file manager, install, then open the app.
 5. Grant the Android VPN permission when asked. On Android 13+ also allow notifications so the VPN status notification is visible.
@@ -131,7 +136,7 @@ flutter build apk --release --split-per-abi
 ### CI and release automation
 
 - `.github/workflows/android-ci.yml` runs `flutter analyze`, `flutter test` and a debug APK build on pushes/PRs.
-- `.github/workflows/android-release.yml` runs on `v*` tags, validates that the tag matches `pubspec.yaml`, requires the four signing secrets below, verifies a live normal and ad-block config signature from the primary backend, builds per-ABI release APKs, writes `SHA256SUMS.txt`, uploads Dart symbols as a private artifact and publishes the GitHub Release.
+- `.github/workflows/android-release.yml` runs on `v*` tags, validates that the tag matches `pubspec.yaml`, requires the four signing secrets below, verifies a live normal and ad-block config signature from the primary backend, builds per-ABI release APKs plus a universal `app-release.apk`, writes `SHA256SUMS.txt`, uploads Dart symbols as a private artifact and publishes the GitHub Release.
 - Deploy the backend signing change before tagging. The release gate uses `tool/verify_live_signatures.dart`; if the backend is still serving unsigned configs, or its `.sig` sidecars are missing, the workflow fails before building anything.
 
 Configure these repository secrets before tagging:

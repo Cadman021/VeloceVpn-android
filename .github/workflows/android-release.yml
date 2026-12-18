@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   release:
-    name: Build signed APKs and publish GitHub Release
+    name: Build signed APKs (per-ABI + universal) and publish GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -106,11 +106,21 @@ jobs:
       - name: Verify backend config signatures
         run: dart run tool/verify_live_signatures.dart
 
-      - name: Build release APKs
+      - name: Build per-ABI release APKs
         run: |
           flutter build apk \
             --release \
             --split-per-abi \
+            --obfuscate \
+            --split-debug-info=build/symbols
+
+      # Universal APK (all ABIs, including x86_64 for emulators) as a single
+      # download for users who do not know their device architecture.
+      - name: Build universal release APK
+        run: |
+          flutter build apk \
+            --release \
+            --target-platform android-arm,android-arm64,android-x64 \
             --obfuscate \
             --split-debug-info=build/symbols
 
@@ -119,7 +129,7 @@ jobs:
         run: |
           set -euo pipefail
           cd build/app/outputs/flutter-apk
-          sha256sum app-arm64-v8a-release.apk app-armeabi-v7a-release.apk > SHA256SUMS.txt
+          sha256sum app-arm64-v8a-release.apk app-armeabi-v7a-release.apk app-release.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload obfuscation symbols (private workflow artifact)
@@ -140,4 +150,5 @@ jobs:
           files: |
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/flutter-apk/SHA256SUMS.txt
