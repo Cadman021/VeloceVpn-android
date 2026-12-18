@@ -210,6 +210,7 @@ class XrayConfigBuilderTest {
             socksPort = 10808,
             excludedIpsDomains = emptyList(),
             mtu = 1400,
+            geositePath = geositeAssetPath(),
         )
 
         val outbounds = built.getJSONArray("outbounds")
@@ -235,11 +236,17 @@ class XrayConfigBuilderTest {
             if (!rule.has("inboundTag") && rule.optString("port") == "53") {
                 hasUntaggedDnsRule = true
             }
-            if (
-                rule.optString("outboundTag") == "block" &&
-                rule.optJSONArray("domain")?.optString(0) == "geosite:category-ads-all"
-            ) {
-                hasAdBlockRule = true
+            val blockDomains = rule.optJSONArray("domain")
+            if (rule.optString("outboundTag") == "block" && blockDomains != null) {
+                // geosite:category-ads-all is expanded into explicit matchers
+                // from the bundled geosite.dat; the raw token must not remain.
+                for (j in 0 until blockDomains.length()) {
+                    val value = blockDomains.getString(j)
+                    assertFalse(value.startsWith("geosite:"))
+                    if (value == "domain:2mdn.net" || value == "full:xray.mail.ru") {
+                        hasAdBlockRule = true
+                    }
+                }
             }
         }
         assertFalse(hasApiRule)
@@ -277,6 +284,7 @@ class XrayConfigBuilderTest {
             socksPort = 10808,
             excludedIpsDomains = emptyList(),
             mtu = 1400,
+            geositePath = geositeAssetPath(),
         )
 
         val domains = mutableSetOf<String>()
@@ -298,14 +306,19 @@ class XrayConfigBuilderTest {
         }
 
         assertEquals(3, blockRuleCount)
-        assertTrue(domains.contains("geosite:category-ads-all"))
+        // geosite:category-ads-all was expanded from geosite.dat.
+        assertTrue(domains.contains("domain:2mdn.net"))
+        assertTrue(domains.contains("full:xray.mail.ru"))
+        assertFalse(domains.any { it.startsWith("geosite:") })
         assertTrue(domains.contains("ads.example"))
         assertTrue(ips.contains("10.0.0.0/8"))
         assertTrue(ips.contains("2001:db8::/32"))
         for (dropped in listOf("bad.example", "scope.example", "wild.example", "")) {
             assertFalse(domains.contains(dropped))
         }
-        assertFalse(domains.any { it.startsWith("regexp:") })
+        // Provider-supplied literal regexp rules are rejected; the only regexp
+        // entries come from the bundled geosite data.
+        assertFalse(domains.contains("regexp:.*"))
         assertFalse(ips.contains("0.0.0.0/0"))
         assertFalse(ips.contains("::/0"))
     }
@@ -632,6 +645,103 @@ class XrayConfigBuilderTest {
             excludedIpsDomains = emptyList(),
             mtu = 1400,
             metricsPort = 80,
+        )
+    }
+
+    private fun geositeAssetPath(): String {
+        // Gradle runs unit tests with the module directory as working dir.
+        val candidates = listOf(
+            "src/main/assets/xray/geosite.dat",
+            "app/src/main/assets/xray/geosite.dat",
+        )
+        return candidates.firstOrNull { java.io.File(it).isFile }
+            ?: error("geosite.dat not found for tests")
+    }
+
+    @Test
+    fun dropsGeositeRuleWhenDataIsUnavailable() {
+        val config = """
+            {
+              "outbounds": [
+                {"tag": "proxy", "protocol": "vless", "settings": {"vnext": []}}
+              ],
+              "routing": {
+                "rules": [
+                  {"type": "field", "domain": ["geosite:category-ads-all"], "outboundTag": "block"},
+                  {"type": "field", "domain": ["ads.example"], "outboundTag": "block"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val built = XrayConfigBuilder.build(
+            rawConfig = config,
+            tunFd = 1,
+            socksPort = 10808,
+            excludedIpsDomains = emptyList(),
+            mtu = 1400,
+        )
+
+        val domains = mutableSetOf<String>()
+        val rules = built.getJSONObject("routing").getJSONArray("rules")
+        for (i in 0 until rules.length()) {
+            val rule = rules.getJSONObject(i)
+            if (rule.optString("outboundTag") != "block") continue
+            val ruleDomains = rule.optJSONArray("domain") ?: continue
+            for (j in 0 until ruleDomains.length()) domains.add(ruleDomains.getString(j))
+        }
+        // Without geosite data the unexpandable rule is dropped, never passed
+        // through to Xray as an unreadable `geosite:` token; other rules stay.
+        assertFalse(domains.any { it.startsWith("geosite:") })
+        assertTrue(domains.contains("ads.example"))
+    }
+
+    @Test
+    fun geositeIndexParsesRootFullKeywordAndRegexEntries() {
+        fun field(number: Int, bytes: ByteArray): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            out.write((number shl 3) or 2)
+            var len = bytes.size
+            while (len >= 0x80) { out.write((len and 0x7f) or 0x80); len = len ushr 7 }
+            out.write(len)
+            out.write(bytes)
+            return out.toByteArray()
+        }
+        fun varintField(number: Int, value: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            out.write((number shl 3) or 0)
+            var v = value
+            while (v >= 0x80) { out.write((v and 0x7f) or 0x80); v = v ushr 7 }
+            out.write(v)
+            return out.toByteArray()
+        }
+        fun domain(type: Int, value: String): ByteArray =
+            varintField(1, type) + field(2, value.toByteArray())
+        fun concat(vararg parts: ByteArray): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            parts.forEach { out.write(it) }
+            return out.toByteArray()
+        }
+        val site =
+            concat(
+                field(1, "CATEGORY-ADS-ALL".toByteArray()),
+                field(2, domain(2, "ads.example")),
+                field(2, domain(3, "full.example")),
+                field(2, domain(0, "keyword-ads")),
+                field(2, domain(1, "^ad\\.example\\.net$")),
+            )
+        val list = field(1, site)
+
+        val index = XrayConfigBuilder.GeositeIndex.parse(list)!!
+        val entries = index.domainsFor("category-ads-all")!!
+        assertEquals(
+            listOf(
+                "domain:ads.example",
+                "full:full.example",
+                "keyword:keyword-ads",
+                "regexp:^ad\\.example\\.net$",
+            ),
+            entries,
         )
     }
 }

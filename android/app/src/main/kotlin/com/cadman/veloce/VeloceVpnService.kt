@@ -55,6 +55,8 @@ class VeloceVpnService : VpnService() {
         private const val HEALTH_INTERVAL_SECONDS = 45L
         private const val HEALTH_FAILURE_THRESHOLD = 3
         private const val XRAY_CONFIG_FILE_NAME = "xray_config.json"
+        private const val XRAY_ASSET_DIR_NAME = "xray"
+        private const val GEOSITE_FILE_NAME = "geosite.dat"
         private const val TUN_MTU = 1400
         private const val TUN_IPV4_ADDRESS = "172.19.0.1"
         private const val TUN_IPV4_PREFIX = 28
@@ -247,6 +249,32 @@ class VeloceVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Xray resolves `geosite:` rules from `$XRAY_LOCATION_ASSET/geosite.dat`
+     * (defaulting to `/system/bin/geosite.dat`, which does not exist on
+     * Android). Extract the bundled copy into no_backup and point the Go
+     * runtime at it before every start; the file is app data, not a secret.
+     */
+    private fun prepareGeoAssets(): String? {
+        val dir = File(noBackupFilesDir, XRAY_ASSET_DIR_NAME)
+        val target = File(dir, GEOSITE_FILE_NAME)
+        return try {
+            if (!dir.exists()) dir.mkdirs()
+            if (!target.exists() || target.length() == 0L) {
+                assets.open("$XRAY_ASSET_DIR_NAME/$GEOSITE_FILE_NAME").use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            // The Xray runtime cannot locate geosite.dat through the
+            // environment on Android, so the config builder expands
+            // `geosite:` rules from this file instead.
+            target.absolutePath
+        } catch (e: Exception) {
+            Log.w(TAG, "geosite asset setup failed: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
     private fun startVpn(
         xrayConfigJsonRaw: String,
         splitEnabled: Boolean,
@@ -328,6 +356,7 @@ class VeloceVpnService : VpnService() {
             // ۲. ساخت کانفیگ امن Xray. کانفیگ سرور به‌عنوان ورودی غیرقابل‌اعتماد
             // در نظر گرفته می‌شود؛ همه‌ی inboundها با tun و SOCKS لوکال جایگزین
             // می‌شوند تا هیچ listener روی LAN باز نشود.
+            val geositePath = prepareGeoAssets()
             val xrayConfig =
                 XrayConfigBuilder.build(
                     rawConfig = xrayConfigJsonRaw,
@@ -336,6 +365,7 @@ class VeloceVpnService : VpnService() {
                     excludedIpsDomains = excludedIpsDomains,
                     mtu = TUN_MTU,
                     metricsPort = activeMetricsPort,
+                    geositePath = geositePath,
                 )
 
             val file = File(noBackupFilesDir, XRAY_CONFIG_FILE_NAME)
